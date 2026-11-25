@@ -180,6 +180,13 @@ def tickers_done(conn, as_of_date: date) -> set[str]:
     return {r["ticker"] for r in rows}
 
 
+def tickers_needing_outcomes(conn) -> list[str]:
+    """Tickers with proposals that still lack a 3-month outcome (kept priced even if off the watchlist)."""
+    rows = conn.execute("SELECT DISTINCT ticker FROM proposals WHERE id NOT IN "
+                        "(SELECT proposal_id FROM outcomes WHERE horizon='3m')")
+    return [r["ticker"] for r in rows]
+
+
 def latest_run(conn) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
 

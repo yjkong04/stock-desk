@@ -101,3 +101,13 @@ def test_macro(conn):
         {"series_id": "DGS10", "date": "2026-11-24", "value": 4.2},
     ])
     assert db.latest_macro(conn) == {"DGS10": {"date": "2026-11-24", "value": 4.2, "previous": 4.1}}
+
+
+def test_tickers_needing_outcomes(conn):
+    from tests.helpers import make_proposal
+    pid = make_proposal(conn, "AAA")
+    assert db.tickers_needing_outcomes(conn) == ["AAA"]
+    conn.execute("INSERT INTO outcomes (proposal_id, horizon, ticker_return, spy_return, measured_on) "
+                 "VALUES (?, '3m', 0.1, 0.05, '2027-02-23')", (pid,))
+    conn.commit()
+    assert db.tickers_needing_outcomes(conn) == []
