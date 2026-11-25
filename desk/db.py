@@ -1,0 +1,244 @@
+"""SQLite schema and every query the app needs."""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from datetime import date, datetime
+from pathlib import Path
+
+from desk import clock, config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS watchlist (
+  ticker TEXT PRIMARY KEY, added_at TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, as_of_date TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('nightly','retry')),
+  started_at TEXT NOT NULL, finished_at TEXT,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','ok','partial','failed','skipped')),
+  notes TEXT);
+CREATE TABLE IF NOT EXISTS run_tickers (
+  run_id INTEGER NOT NULL REFERENCES runs(id), ticker TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ok','failed')), error TEXT,
+  PRIMARY KEY (run_id, ticker));
+CREATE TABLE IF NOT EXISTS summaries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES runs(id),
+  ticker TEXT NOT NULL, as_of_date TEXT NOT NULL, summary_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS proposals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES runs(id),
+  ticker TEXT NOT NULL, as_of_date TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('buy','sell')), size_pct REAL NOT NULL,
+  thesis TEXT NOT NULL, evidence_json TEXT NOT NULL, risks_json TEXT NOT NULL,
+  confidence TEXT NOT NULL CHECK (confidence IN ('low','medium','high')),
+  invalidation TEXT NOT NULL, rule_adjustment TEXT,
+  incomplete_data INTEGER NOT NULL DEFAULT 0, late INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','approved','rejected','expired','filled','unfillable')),
+  decided_at TEXT, decision_note TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fills (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, proposal_id INTEGER NOT NULL REFERENCES proposals(id),
+  ticker TEXT NOT NULL, side TEXT NOT NULL CHECK (side IN ('buy','sell')),
+  shares REAL NOT NULL, price REAL NOT NULL, filled_on TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS prices (
+  ticker TEXT NOT NULL, date TEXT NOT NULL, open REAL NOT NULL, close REAL NOT NULL,
+  source TEXT NOT NULL, PRIMARY KEY (ticker, date));
+CREATE TABLE IF NOT EXISTS equity (
+  date TEXT PRIMARY KEY, portfolio_value REAL NOT NULL, cash REAL NOT NULL, spy_value REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS outcomes (
+  proposal_id INTEGER NOT NULL REFERENCES proposals(id),
+  horizon TEXT NOT NULL CHECK (horizon IN ('1w','1m','3m')),
+  ticker_return REAL NOT NULL, spy_return REAL NOT NULL, measured_on TEXT NOT NULL,
+  PRIMARY KEY (proposal_id, horizon));
+CREATE TABLE IF NOT EXISTS macro (
+  series_id TEXT NOT NULL, date TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (series_id, date));
+CREATE TABLE IF NOT EXISTS digests (
+  run_id INTEGER PRIMARY KEY REFERENCES runs(id), as_of_date TEXT NOT NULL, text TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+_PRICE_FIELDS = {"open", "close"}
+
+
+def connect(path, check_same_thread: bool = True) -> sqlite3.Connection:
+    if str(path) != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=30, check_same_thread=check_same_thread)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.executescript(SCHEMA)
+    return conn
+
+
+# --- settings -------------------------------------------------------------
+def get_setting(conn, key: str, default: str | None = None) -> str | None:
+    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return default if row is None else row["value"]
+
+
+def set_setting(conn, key: str, value: str) -> None:
+    conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+    conn.commit()
+
+
+# --- watchlist ------------------------------------------------------------
+def normalize_ticker(ticker: str) -> str:
+    t = ticker.strip().upper()
+    if not TICKER_RE.match(t):
+        raise ValueError(f"{ticker.strip()!r} doesn't look like a ticker.")
+    return t
+
+
+def active_watchlist(conn) -> list[str]:
+    return [r["ticker"] for r in conn.execute(
+        "SELECT ticker FROM watchlist WHERE active=1 ORDER BY added_at, ticker")]
+
+
+def add_ticker(conn, ticker: str, now: datetime, max_active: int = config.MAX_WATCHLIST) -> str:
+    t = normalize_ticker(ticker)
+    active = active_watchlist(conn)
+    if t in active:
+        return t
+    if len(active) >= max_active:
+        raise ValueError(f"The watchlist is full ({max_active} tickers). Remove one first.")
+    conn.execute("INSERT INTO watchlist (ticker, added_at, active) VALUES (?, ?, 1) "
+                 "ON CONFLICT(ticker) DO UPDATE SET active=1", (t, clock.iso(now)))
+    conn.commit()
+    return t
+
+
+def remove_ticker(conn, ticker: str) -> None:
+    conn.execute("UPDATE watchlist SET active=0 WHERE ticker=?", (ticker.strip().upper(),))
+    conn.commit()
+
+
+# --- prices ---------------------------------------------------------------
+def upsert_prices(conn, rows: list[dict]) -> None:
+    conn.executemany(
+        "INSERT INTO prices (ticker, date, open, close, source) VALUES (:ticker, :date, :open, :close, :source) "
+        "ON CONFLICT(ticker, date) DO UPDATE SET open=excluded.open, close=excluded.close, source=excluded.source",
+        rows,
+    )
+    conn.commit()
+
+
+def get_price(conn, ticker: str, day: date, field: str) -> float | None:
+    if field not in _PRICE_FIELDS:
+        raise ValueError(f"unknown price field {field!r}")
+    row = conn.execute(f"SELECT {field} FROM prices WHERE ticker=? AND date=?",
+                       (ticker, day.isoformat())).fetchone()
+    return None if row is None else float(row[0])
+
+
+def latest_close_on_or_before(conn, ticker: str, day: date) -> float | None:
+    row = conn.execute("SELECT close FROM prices WHERE ticker=? AND date<=? ORDER BY date DESC LIMIT 1",
+                       (ticker, day.isoformat())).fetchone()
+    return None if row is None else float(row[0])
+
+
+def last_price_date(conn, ticker: str) -> date | None:
+    row = conn.execute("SELECT MAX(date) FROM prices WHERE ticker=?", (ticker,)).fetchone()
+    return None if row[0] is None else date.fromisoformat(row[0])
+
+
+def recent_closes(conn, ticker: str, day: date, n: int) -> list[dict]:
+    rows = conn.execute("SELECT date, close FROM prices WHERE ticker=? AND date<=? ORDER BY date DESC LIMIT ?",
+                        (ticker, day.isoformat(), n)).fetchall()
+    return [{"date": r["date"], "close": float(r["close"])} for r in reversed(rows)]
+
+
+# --- runs -----------------------------------------------------------------
+def create_run(conn, as_of_date: date, kind: str, now: datetime) -> int:
+    cur = conn.execute("INSERT INTO runs (as_of_date, kind, started_at) VALUES (?, ?, ?)",
+                       (as_of_date.isoformat(), kind, clock.iso(now)))
+    conn.commit()
+    return cur.lastrowid
+
+
+def finish_run(conn, run_id: int, status: str, notes: str | None, now: datetime) -> None:
+    conn.execute("UPDATE runs SET status=?, notes=?, finished_at=? WHERE id=?",
+                 (status, notes, clock.iso(now), run_id))
+    conn.commit()
+
+
+def record_ticker(conn, run_id: int, ticker: str, status: str, error: str | None = None) -> None:
+    conn.execute("INSERT OR REPLACE INTO run_tickers (run_id, ticker, status, error) VALUES (?, ?, ?, ?)",
+                 (run_id, ticker, status, error))
+    conn.commit()
+
+
+def runs_for(conn, as_of_date: date) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM runs WHERE as_of_date=? ORDER BY id", (as_of_date.isoformat(),)).fetchall()
+
+
+def tickers_done(conn, as_of_date: date) -> set[str]:
+    rows = conn.execute("SELECT rt.ticker FROM run_tickers rt JOIN runs r ON r.id = rt.run_id "
+                        "WHERE r.as_of_date=? AND rt.status='ok'", (as_of_date.isoformat(),))
+    return {r["ticker"] for r in rows}
+
+
+def latest_run(conn) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
+
+
+def last_ok_date(conn, before: date) -> date | None:
+    row = conn.execute("SELECT MAX(as_of_date) FROM runs WHERE status IN ('ok','partial') AND as_of_date < ?",
+                       (before.isoformat(),)).fetchone()
+    return None if row[0] is None else date.fromisoformat(row[0])
+
+
+def failed_count(conn, run_id: int) -> int:
+    return conn.execute("SELECT COUNT(*) FROM run_tickers WHERE run_id=? AND status='failed'",
+                        (run_id,)).fetchone()[0]
+
+
+# --- summaries, digests ---------------------------------------------------
+def save_summary(conn, run_id: int, ticker: str, as_of_date: date, summary_json: str) -> None:
+    conn.execute("INSERT INTO summaries (run_id, ticker, as_of_date, summary_json) VALUES (?, ?, ?, ?)",
+                 (run_id, ticker, as_of_date.isoformat(), summary_json))
+    conn.commit()
+
+
+def recent_summaries(conn, ticker: str, n: int) -> list[str]:
+    rows = conn.execute("SELECT summary_json FROM summaries WHERE ticker=? ORDER BY as_of_date DESC, id DESC LIMIT ?",
+                        (ticker, n)).fetchall()
+    return [json.loads(r["summary_json"])["summary"] for r in reversed(rows)]
+
+
+def summaries_for_day(conn, as_of_date: date) -> dict[str, str]:
+    rows = conn.execute("SELECT ticker, summary_json FROM summaries WHERE as_of_date=? ORDER BY id",
+                        (as_of_date.isoformat(),)).fetchall()
+    return {r["ticker"]: json.loads(r["summary_json"])["summary"] for r in rows}
+
+
+def save_digest(conn, run_id: int, as_of_date: date, text: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO digests (run_id, as_of_date, text) VALUES (?, ?, ?)",
+                 (run_id, as_of_date.isoformat(), text))
+    conn.commit()
+
+
+def latest_digest(conn) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM digests ORDER BY as_of_date DESC, run_id DESC LIMIT 1").fetchone()
+
+
+def count_pending(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM proposals WHERE status='pending'").fetchone()[0]
+
+
+# --- macro ----------------------------------------------------------------
+def upsert_macro(conn, rows: list[dict]) -> None:
+    conn.executemany("INSERT OR REPLACE INTO macro (series_id, date, value) VALUES (:series_id, :date, :value)", rows)
+    conn.commit()
+
+
+def latest_macro(conn) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for (sid,) in conn.execute("SELECT DISTINCT series_id FROM macro").fetchall():
+        rows = conn.execute("SELECT date, value FROM macro WHERE series_id=? ORDER BY date DESC LIMIT 2",
+                            (sid,)).fetchall()
+        out[sid] = {"date": rows[0]["date"], "value": rows[0]["value"],
+                    "previous": rows[1]["value"] if len(rows) > 1 else None}
+    return out

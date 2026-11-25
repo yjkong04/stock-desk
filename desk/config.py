@@ -1,0 +1,45 @@
+"""Project-wide settings. Values mirror the spec; change them here only."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+DATA_DIR = Path(os.environ.get("DESK_DATA_DIR", ROOT / "data"))
+DB_PATH = DATA_DIR / "desk.db"
+RAW_DIR = DATA_DIR / "raw"
+LOG_DIR = DATA_DIR / "logs"
+LOCK_PATH = DATA_DIR / "nightly.lock"
+EXPENSE_RATIOS_PATH = DATA_DIR / "expense_ratios.csv"
+FIDELITY_DIR = Path(os.environ.get("DESK_FIDELITY_DIR", Path.home() / "Documents" / "Finance" / "fidelity"))
+
+MARKET_TZ = "America/New_York"
+BENCHMARK = "SPY"
+STARTING_CAPITAL_DEFAULT = 25_000.0
+MAX_POSITION_PCT = 0.20
+SLIPPAGE = 0.0005
+MAX_WATCHLIST = 25
+PROPOSAL_EXPIRY_TRADING_DAYS = 2
+SUMMARY_HISTORY = 3
+HORIZONS = {"1w": 5, "1m": 21, "3m": 63}
+PRICE_HISTORY_DAYS = 200
+NEWS_LIMIT = 15
+FRED_SERIES = {
+    "DGS10": "10-year Treasury yield",
+    "CPIAUCSL": "Consumer prices (CPI)",
+    "UNRATE": "Unemployment rate",
+    "FEDFUNDS": "Fed funds rate",
+}
+
+CLAUDE_BIN = os.environ.get("DESK_CLAUDE_BIN", "claude")
+CLAUDE_MODEL = "opus"
+CLAUDE_TIMEOUT_S = 600
+STALE_LOCK_HOURS = 6
+
+FINNHUB_API_KEY = os.environ.get("FINNHUB_API_KEY", "")
+FRED_API_KEY = os.environ.get("FRED_API_KEY", "")
+SEC_USER_AGENT = os.environ.get("SEC_USER_AGENT", "")

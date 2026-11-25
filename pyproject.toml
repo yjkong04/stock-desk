@@ -1,0 +1,25 @@
+[project]
+name = "stock-desk"
+version = "0.1.0"
+description = "Local AI research desk for a paper portfolio"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "streamlit>=1.40,<2",
+  "altair>=5.4,<6",
+  "pandas>=2.2,<3",
+  "pydantic>=2.9,<3",
+  "pandas-market-calendars>=4.4",
+  "yfinance>=0.2.50",
+  "requests>=2.32",
+  "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
