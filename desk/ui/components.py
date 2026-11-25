@@ -24,21 +24,22 @@ def link(url: str, text: str) -> str:
     return f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(text)}</a>'
 
 
-def _sign(x: float) -> str:
-    return MINUS if x < 0 else ""
+def _neg(x: float, places: int) -> bool:
+    """True when x is still negative after rounding to the displayed precision (no negative zero)."""
+    return round(x, places) < 0
 
 
 def fmt_money(x: float, cents: bool = True) -> str:
-    body = f"{abs(x):,.2f}" if cents or abs(x) < 10 else f"{abs(x):,.0f}"
-    return f"{_sign(x)}${body}"
+    places = 2 if cents or abs(x) < 10 else 0
+    return f"{MINUS if _neg(x, places) else ''}${abs(x):,.{places}f}"
 
 
 def fmt_signed_money(x: float) -> str:
-    return f"{'+' if x >= 0 else MINUS}${abs(x):,.2f}"
+    return f"{MINUS if _neg(x, 2) else '+'}${abs(x):,.2f}"
 
 
 def fmt_pct(x: float) -> str:
-    return f"{'+' if x >= 0 else MINUS}{abs(x) * 100:.2f}%"
+    return f"{MINUS if _neg(x * 100, 2) else '+'}{abs(x) * 100:.2f}%"
 
 
 def fmt_big_money(x: float) -> str:
@@ -49,7 +50,7 @@ def fmt_big_money(x: float) -> str:
         body = f"{a / 1e6:.0f}M"
     else:
         body = f"{a:,.0f}"
-    return f"{_sign(x)}${body}"
+    return f"{MINUS if x < 0 else ''}${body}"
 
 
 def fmt_date(d: date, today: date) -> str:
@@ -66,13 +67,19 @@ def tone(x: float) -> str:
     return "gain" if x >= 0 else "loss"
 
 
+_TONES = ("gain", "loss", "warn")
+_LEVELS = ("gain", "warn", "loss", "muted")
+
+
 def stat(label: str, value: str, sub: str | None = None, tone: str | None = None) -> str:
-    sub_html = f'<p class="sd-sub {"sd-" + tone if tone else ""}">{esc(sub)}</p>' if sub else ""
+    cls = f"sd-sub sd-{tone}" if tone in _TONES else "sd-sub"
+    sub_html = f'<p class="{cls}">{esc(sub)}</p>' if sub else ""
     return f'<p class="sd-label">{esc(label)}</p><p class="sd-hero">{esc(value)}</p>{sub_html}'
 
 
 def status_dot(level: str, text: str) -> str:
-    return f'<p class="sd-status"><span class="sd-dot sd-dot-{esc(level)}"></span>{esc(text)}</p>'
+    lvl = level if level in _LEVELS else "muted"
+    return f'<p class="sd-status"><span class="sd-dot sd-dot-{lvl}"></span>{esc(text)}</p>'
 
 
 def pill(text: str) -> str:

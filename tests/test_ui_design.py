@@ -27,6 +27,9 @@ def test_money_and_percent_formatting():
     assert c.fmt_big_money(1_234_000_000) == "$1.2B"
     assert c.fmt_big_money(-340_000_000) == f"{MINUS}$340M"
     assert c.fmt_big_money(12_500) == "$12,500"
+    assert c.fmt_money(-0.004) == "$0.00"
+    assert c.fmt_pct(-0.00001) == "+0.00%"
+    assert c.fmt_signed_money(-0.004) == "+$0.00"
 
 
 def test_dates_and_times():
@@ -48,6 +51,14 @@ def test_stat_and_status_markup():
     assert 'class="sd-hero"' in html and "sd-gain" in html
     assert "sd-dot-loss" in c.status_dot("loss", "Missed")
     assert c.tone(-0.1) == "loss" and c.tone(0) == "gain"
+
+
+def test_markup_escapes_and_whitelists_classes():
+    html = c.stat("<i>", "<b>", "<u>", tone='gain" onmouseover="x')
+    assert "<i>" not in html and "<b>" not in html and "<u>" not in html and "onmouseover" not in html
+    dot = c.status_dot('bad" x="y', "<script>")
+    assert "<script>" not in dot and "sd-dot-muted" in dot
+    assert "&lt;b&gt;" in c.pill("<b>x</b>")
 
 
 def test_filter_range_and_charts_build():
