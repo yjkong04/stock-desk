@@ -68,103 +68,111 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
         if prior and not todo:
             return "up-to-date"
         run_id = db.create_run(conn, day, "retry" if prior else "nightly", now)
-        notes: list[str] = []
-
-        # 1. Prices: long history for new tickers, a short overlap for the rest.
-        universe = sorted(set(watch) | set(portfolio.positions(conn)) | {config.BENCHMARK}
-                          | set(db.tickers_needing_outcomes(conn)))
-        new = [t for t in universe if db.last_price_date(conn, t) is None]
-        old = [t for t in universe if t not in new]
-        rows, failed = [], []
-        for group, start in ((new, day - timedelta(days=config.PRICE_HISTORY_DAYS)), (old, day - timedelta(days=10))):
-            if group:
-                r, f = deps.fetch_prices(group, start, day)
-                rows += r
-                failed += f
-        db.upsert_prices(conn, rows)
-        snapshot.save(raw_dir, day, "prices", rows)
-        if failed:
-            notes.append(f"No prices for: {', '.join(failed)}")
-
-        # 2. Ledger upkeep. Each step is independent; one failing doesn't stop the others.
-        for label, step in (
-            ("Fills", lambda: portfolio.fill_approved(conn, day)),
-            ("Expiry", lambda: portfolio.expire_pending(conn, day)),
-            ("Mark-to-market", lambda: portfolio.mark_to_market(conn, day)),
-            ("Scorecard", lambda: scorecard.update_outcomes(conn, day)),
-        ):
-            try:
-                step()
-            except Exception as e:
-                notes.append(f"{label} skipped ({type(e).__name__}: {str(e)[:120]})")
-
-        # 3. Macro context.
         try:
-            mrows, mfailed = deps.fetch_macro()
-            db.upsert_macro(conn, mrows)
-            snapshot.save(raw_dir, day, "macro", mrows)
-            if mfailed:
-                notes.append(f"Macro data missing: {', '.join(mfailed)}")
-        except Exception as e:
-            notes.append(f"Macro data skipped ({type(e).__name__})")
+            notes: list[str] = []
 
-        # 4. One analysis per ticker.
-        last_ok = db.last_ok_date(conn, before=day)
-        filings_since = last_ok + timedelta(days=1) if last_ok else day - timedelta(days=7)
-        late = now >= mc.session_open(mc.next_trading_day(day))
-        ok = 0
-        for t in todo:
+            # 1. Prices: long history for new tickers, a short overlap for the rest.
+            universe = sorted(set(watch) | set(portfolio.positions(conn)) | {config.BENCHMARK}
+                              | set(db.tickers_needing_outcomes(conn)))
+            new = [t for t in universe if db.last_price_date(conn, t) is None]
+            old = [t for t in universe if t not in new]
+            rows, failed = [], []
+            for group, start in ((new, day - timedelta(days=config.PRICE_HISTORY_DAYS)), (old, day - timedelta(days=10))):
+                if group:
+                    r, f = deps.fetch_prices(group, start, day)
+                    rows += r
+                    failed += f
+            db.upsert_prices(conn, rows)
+            snapshot.save(raw_dir, day, "prices", rows)
+            if failed:
+                notes.append(f"No prices for: {', '.join(failed)}")
+
+            # 2. Ledger upkeep. Each step is independent; one failing doesn't stop the others.
+            for label, step in (
+                ("Fills", lambda: portfolio.fill_approved(conn, day)),
+                ("Expiry", lambda: portfolio.expire_pending(conn, day)),
+                ("Mark-to-market", lambda: portfolio.mark_to_market(conn, day)),
+                ("Scorecard", lambda: scorecard.update_outcomes(conn, day)),
+            ):
+                try:
+                    step()
+                except Exception as e:
+                    notes.append(f"{label} skipped ({type(e).__name__}: {str(e)[:120]})")
+
+            # 3. Macro context.
             try:
-                td = deps.gather(t, day, filings_since, day, db.recent_closes(conn, t, day, 30))
-                snapshot.save(raw_dir, day, f"ticker_{t}", {"data": td.data, "missing": td.missing})
-                state = portfolio.state_at(conn, portfolio.held_prices(conn, day))
-                pv = state.portfolio_value
-                port = {"cash_pct": round(state.cash / pv, 4) if pv else 0.0,
-                        "position_pct": round(state.holdings_value.get(t, 0.0) / pv, 4) if pv else 0.0,
-                        "max_position_pct": config.MAX_POSITION_PCT, "long_only": True}
-                past = db.recent_summaries(conn, t, config.SUMMARY_HISTORY)
-                a = deps.analyze(t, td.data, port, past, td.missing)
-                db.save_summary(conn, run_id, t, day, a.model_dump_json())
-                note = None
-                if a.action != "hold":
-                    bad = analyst.unverified_sources(a, td.urls)
-                    if bad:
-                        note = f"Proposal rejected: it cited {_plural(len(bad), 'source')} that weren't fetched."
-                    else:
-                        rr = apply_rules(a.action, t, a.size_pct, state)
-                        if rr.size_pct > 0:
-                            portfolio.create_proposal(conn, run_id=run_id, ticker=t, as_of_date=day, analysis=a,
-                                                      size_pct=rr.size_pct, rule_note=rr.note,
-                                                      incomplete_data=bool(td.missing), late=late, now=now)
+                mrows, mfailed = deps.fetch_macro()
+                db.upsert_macro(conn, mrows)
+                snapshot.save(raw_dir, day, "macro", mrows)
+                if mfailed:
+                    notes.append(f"Macro data missing: {', '.join(mfailed)}")
+            except Exception as e:
+                notes.append(f"Macro data skipped ({type(e).__name__})")
+
+            # 4. One analysis per ticker.
+            last_ok = db.last_ok_date(conn, before=day)
+            default_since = last_ok + timedelta(days=1) if last_ok else day - timedelta(days=7)
+            late = now >= mc.session_open(mc.next_trading_day(day))
+            ok = 0
+            for t in todo:
+                try:
+                    since = default_since if db.recent_summaries(conn, t, 1) else day - timedelta(days=7)
+                    td = deps.gather(t, day, since, since, db.recent_closes(conn, t, day, 30))
+                    snapshot.save(raw_dir, day, f"ticker_{t}", {"data": td.data, "missing": td.missing})
+                    state = portfolio.state_at(conn, portfolio.held_prices(conn, day))
+                    pv = state.portfolio_value
+                    port = {"cash_pct": round(state.cash / pv, 4) if pv else 0.0,
+                            "position_pct": round(state.holdings_value.get(t, 0.0) / pv, 4) if pv else 0.0,
+                            "max_position_pct": config.MAX_POSITION_PCT, "long_only": True}
+                    past = db.recent_summaries(conn, t, config.SUMMARY_HISTORY)
+                    a = deps.analyze(t, td.data, port, past, td.missing)
+                    db.save_summary(conn, run_id, t, day, a.model_dump_json())
+                    note = None
+                    if a.action != "hold":
+                        bad = analyst.unverified_sources(a, td.urls)
+                        if bad:
+                            note = f"Proposal rejected: it cited {_plural(len(bad), 'source')} that weren't fetched."
                         else:
-                            note = f"Proposal dropped by the rules: {rr.note}"
-                db.record_ticker(conn, run_id, t, "ok", note)
-                ok += 1
-            except Exception as e:
-                db.record_ticker(conn, run_id, t, "failed", f"{type(e).__name__}: {str(e)[:200]}")
+                            rr = apply_rules(a.action, t, a.size_pct, state)
+                            if rr.size_pct > 0:
+                                portfolio.create_proposal(conn, run_id=run_id, ticker=t, as_of_date=day, analysis=a,
+                                                          size_pct=rr.size_pct, rule_note=rr.note,
+                                                          incomplete_data=bool(td.missing), late=late, now=now)
+                            else:
+                                note = f"Proposal dropped by the rules: {rr.note}"
+                    db.record_ticker(conn, run_id, t, "ok", note)
+                    ok += 1
+                except Exception as e:
+                    db.record_ticker(conn, run_id, t, "failed", f"{type(e).__name__}: {str(e)[:200]}")
 
-        # 5. Morning Brief digest.
-        summaries = db.summaries_for_day(conn, day)
-        if ok and summaries:
+            # 5. Morning Brief digest.
+            summaries = db.summaries_for_day(conn, day)
+            if ok and summaries:
+                try:
+                    db.save_digest(conn, run_id, day, deps.digest(summaries, db.latest_macro(conn)))
+                except Exception as e:
+                    notes.append(f"Digest skipped ({type(e).__name__})")
+
+            failed_n = len(todo) - ok
+            status = "ok" if failed_n == 0 else ("failed" if ok == 0 else "partial")
+            if not watch:
+                notes.append("The watchlist is empty.")
+            db.finish_run(conn, run_id, status, "; ".join(notes) or None, clock.utcnow())
+
+            pending = db.count_pending(conn)
+            waiting = f"{_plural(pending, 'proposal')} waiting for you."
+            deps.notify({
+                "ok": waiting,
+                "partial": f"Partial run: {_plural(failed_n, 'ticker')} failed. {waiting}",
+                "failed": "Run failed: no tickers were analyzed. A retry runs at 10am.",
+            }[status])
+            return status
+        except Exception as e:
             try:
-                db.save_digest(conn, run_id, day, deps.digest(summaries, db.latest_macro(conn)))
-            except Exception as e:
-                notes.append(f"Digest skipped ({type(e).__name__})")
-
-        failed_n = len(todo) - ok
-        status = "ok" if failed_n == 0 else ("failed" if ok == 0 else "partial")
-        if not watch:
-            notes.append("The watchlist is empty.")
-        db.finish_run(conn, run_id, status, "; ".join(notes) or None, clock.utcnow())
-
-        pending = db.count_pending(conn)
-        waiting = f"{_plural(pending, 'proposal')} waiting for you."
-        deps.notify({
-            "ok": waiting,
-            "partial": f"Partial run: {_plural(failed_n, 'ticker')} failed. {waiting}",
-            "failed": "Run failed: no tickers were analyzed. A retry runs at 10am.",
-        }[status])
-        return status
+                db.finish_run(conn, run_id, "failed", f"Run crashed ({type(e).__name__})", clock.utcnow())
+            finally:
+                deps.notify("Run failed: the nightly job crashed. Check data/logs/nightly.err.log.")
+            return "failed"
     finally:
         conn.close()
 

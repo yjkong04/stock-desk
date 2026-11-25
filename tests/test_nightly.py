@@ -124,3 +124,60 @@ def test_removed_ticker_with_open_proposal_is_still_priced(env):
 
     env.run(datetime(2026, 11, 28, 5, 0, tzinfo=UTC), prices=recording_prices)
     assert "AAA" in asked
+
+
+def test_unexpected_crash_finishes_run_and_notifies(env, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(nightly.db, "summaries_for_day", boom)
+    assert env.run(MIDNIGHT_WED) == "failed"
+    row = env.conn().execute("SELECT status, finished_at, notes FROM runs").fetchone()
+    assert row["status"] == "failed" and row["finished_at"] and "RuntimeError" in row["notes"]
+    assert env.messages == ["Run failed: the nightly job crashed. Check data/logs/nightly.err.log."]
+    assert not env.lock.exists()
+
+
+def test_news_window_matches_filings_window(env):
+    from datetime import date
+    seen = []
+
+    def gather(t, day, fs, ns, closes):
+        seen.append((day, fs, ns))
+        return TickerData(data={"ticker": t}, urls={URL}, missing=[])
+
+    deps = env.deps()
+    deps.gather = gather
+    kw = dict(db_path=env.db_path, raw_dir=env.raw, lock_path=env.lock, deps=deps)
+    assert nightly.run(now=MIDNIGHT_WED, **kw) == "ok"
+    assert seen[-1] == (date(2026, 11, 24), date(2026, 11, 17), date(2026, 11, 17))
+    # Friday Nov 27 session analyzed on Sat Nov 28; previous ok run was Nov 24.
+    assert nightly.run(now=datetime(2026, 11, 28, 5, 0, tzinfo=UTC), **kw) == "ok"
+    assert seen[-1] == (date(2026, 11, 27), date(2026, 11, 25), date(2026, 11, 25))
+
+
+def test_partial_run_retries_only_failed_ticker(env):
+    c = env.conn()
+    db.add_ticker(c, "BBB", MIDNIGHT_WED)
+    c.close()
+    calls = []
+
+    def flaky(t, *a):
+        calls.append(("night", t))
+        if t == "BBB":
+            raise analyst.ClaudeError("Usage limit reached")
+        return good_analysis(t, *a)
+
+    assert env.run(MIDNIGHT_WED, analyze=flaky) == "partial"
+    assert env.messages[-1] == "Partial run: 1 ticker failed. 1 proposal waiting for you."
+
+    retried = []
+
+    def ok_analyze(t, *a):
+        retried.append(t)
+        return good_analysis(t, *a)
+
+    assert env.run(TEN_AM_WED, analyze=ok_analyze) == "ok"
+    assert retried == ["BBB"]
+    rows = env.conn().execute("SELECT ticker FROM proposals ORDER BY ticker").fetchall()
+    assert [r["ticker"] for r in rows] == ["AAA", "BBB"]

@@ -23,3 +23,9 @@ def test_garbage_lock_is_replaced(tmp_path):
     p = tmp_path / "x.lock"
     p.write_text("not a date")
     assert lock.acquire(p, NOW)
+
+
+def test_naive_timestamp_lock_is_replaced(tmp_path):
+    p = tmp_path / "x.lock"
+    p.write_text("2026-11-25T00:00")
+    assert lock.acquire(p, NOW)

@@ -16,6 +16,8 @@ def acquire(path: Path, now: datetime, stale_hours: float = config.STALE_LOCK_HO
             started = clock.parse(path.read_text().strip())
         except ValueError:
             started = None
+        if started is not None and started.tzinfo is None:
+            started = None
         if started is not None and now - started < timedelta(hours=stale_hours):
             return False
         path.unlink(missing_ok=True)
