@@ -4,6 +4,7 @@ from __future__ import annotations
 import plistlib
 import shutil
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,11 +35,16 @@ def main() -> int:
     out.parent.mkdir(exist_ok=True)
     out.write_bytes(render_plist(ROOT, uv, path_env))
     print(f"Wrote {out}\n")
+    tz = time.strftime("%Z")
+    if tz not in {"EST", "EDT"}:
+        print(f"Note: launchd runs at 12:00am and 10:00am in this Mac's local time zone ({tz}), not Eastern.\n")
     print("To turn the schedule on:")
     print(f"  cp {out} ~/Library/LaunchAgents/")
-    print(f"  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{LABEL}.plist\n")
+    print(f"  launchctl bootout gui/$(id -u)/{LABEL} 2>/dev/null; "
+          f"launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{LABEL}.plist\n")
     print("To turn it off:")
     print(f"  launchctl bootout gui/$(id -u)/{LABEL}")
+    print(f"  rm ~/Library/LaunchAgents/{LABEL}.plist")
     return 0
 
 
