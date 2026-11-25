@@ -14,11 +14,13 @@ from desk.ui.components import card, fmt_money, fmt_pct, fmt_signed_money, show,
 def _settings(conn) -> None:
     has_fills = conn.execute("SELECT COUNT(*) FROM fills").fetchone()[0] > 0
     with st.expander("Settings"):
-        amount = st.number_input("Starting capital", min_value=1000.0, step=1000.0,
+        amount = st.number_input("Starting capital", min_value=min(1000.0, portfolio.starting_capital(conn)), step=1000.0,
                                  value=portfolio.starting_capital(conn), disabled=has_fills)
         if has_fills:
             show('<p class="sd-muted">Starting capital is locked after the first trade.</p>')
-        elif st.button("Save starting capital"):
+        else:
+            show('<p class="sd-muted">Changing it resets the chart, since no trades have happened yet.</p>')
+        if not has_fills and st.button("Save starting capital"):
             portfolio.set_starting_capital(conn, amount)
             st.rerun()
 

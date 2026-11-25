@@ -20,6 +20,10 @@ def set_starting_capital(conn, amount: float) -> None:
     if amount <= 0:
         raise ValueError("Starting capital must be more than zero.")
     db.set_setting(conn, "starting_capital", str(float(amount)))
+    # No trades yet, so rebuild the curve from the new capital on the next nightly run.
+    conn.execute("DELETE FROM equity")
+    conn.execute("DELETE FROM settings WHERE key IN ('spy_base_close', 'spy_base_date')")
+    conn.commit()
 
 
 def positions(conn) -> dict[str, float]:

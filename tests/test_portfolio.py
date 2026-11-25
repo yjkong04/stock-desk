@@ -98,3 +98,13 @@ def test_mark_to_market_tracks_spy_from_first_mark(conn):
     second = portfolio.mark_to_market(conn, date(2026, 11, 25))
     assert second["spy_value"] == pytest.approx(25_000 * 404 / 400)
     assert conn.execute("SELECT COUNT(*) FROM equity").fetchone()[0] == 2
+
+
+def test_set_starting_capital_resets_equity_and_spy_base(conn):
+    portfolio.mark_to_market(conn, date(2026, 11, 24))
+    assert conn.execute("SELECT COUNT(*) FROM equity").fetchone()[0] == 1
+    assert db.get_setting(conn, "spy_base_close") is not None
+    portfolio.set_starting_capital(conn, 10_000)
+    assert conn.execute("SELECT COUNT(*) FROM equity").fetchone()[0] == 0
+    assert db.get_setting(conn, "spy_base_close") is None
+    assert db.get_setting(conn, "spy_base_date") is None

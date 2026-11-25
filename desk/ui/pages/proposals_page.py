@@ -50,11 +50,14 @@ def render(conn, now: datetime) -> None:
             show(proposal_html(p))
             note = st.text_input("Why? (optional)", key=f"note-{p['id']}", placeholder="One line on your reasoning")
             _, c_reject, c_approve = st.columns([4, 1, 1])
-            if c_reject.button("Reject", key=f"reject-{p['id']}"):
-                portfolio.decide(conn, p["id"], approve=False, note=note, now=clock.utcnow())
-                st.rerun()
-            if c_approve.button("Approve", key=f"approve-{p['id']}", type="primary"):
-                portfolio.decide(conn, p["id"], approve=True, note=note, now=clock.utcnow())
+            for clicked, approve in ((c_reject.button("Reject", key=f"reject-{p['id']}"), False),
+                                     (c_approve.button("Approve", key=f"approve-{p['id']}", type="primary"), True)):
+                if not clicked:
+                    continue
+                try:
+                    portfolio.decide(conn, p["id"], approve=approve, note=note, now=clock.utcnow())
+                except ValueError:
+                    st.toast("This proposal was already decided.")
                 st.rerun()
 
     decided = conn.execute("SELECT ticker, action, status, decision_note FROM proposals "
