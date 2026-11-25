@@ -1,0 +1,60 @@
+from datetime import date
+
+import pytest
+
+from desk.fetch import edgar
+from tests.helpers import FakeResponse, FakeSession
+
+SUB = edgar.SUBMISSIONS_URL.format(cik=320193)
+FACTS = edgar.FACTS_URL.format(cik=320193)
+
+
+def _session():
+    return FakeSession({
+        edgar.TICKERS_URL: FakeResponse(json_data={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple"}}),
+        SUB: FakeResponse(json_data={"filings": {"recent": {
+            "form": ["10-Q", "4", "10-K", "SC 13G"],
+            "filingDate": ["2026-11-20", "2026-11-21", "2026-01-01", "2026-11-22"],
+            "accessionNumber": ["0000320193-26-000100", "0000320193-26-000101", "0000320193-26-000001",
+                                "0000320193-26-000102"],
+            "primaryDocument": ["q.htm", "form4.xml", "k.htm", "g.htm"],
+            "primaryDocDescription": ["10-Q", "FORM 4", "10-K", "SC 13G"],
+        }}}),
+        FACTS: FakeResponse(json_data={"facts": {"us-gaap": {
+            "RevenueFromContractWithCustomerExcludingAssessedTax": {"units": {"USD": [
+                {"val": 90, "end": "2026-06-30", "form": "10-Q", "filed": "2026-08-01"},
+                {"val": 95, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"},
+                {"val": 999, "end": "2026-12-31", "form": "8-K", "filed": "2026-11-21"},
+            ]}},
+            "NetIncomeLoss": {"units": {"USD": [{"val": 20, "end": "2026-09-30", "form": "10-Q"}]}},
+        }}}),
+    })
+
+
+def test_requires_user_agent():
+    with pytest.raises(edgar.EdgarError):
+        edgar.Edgar("")
+
+
+def test_filings_since_and_insider_split():
+    s = _session()
+    e = edgar.Edgar("test-agent test@example.com", session=s)
+    filings, insider = e.filings("aapl", since=date(2026, 11, 15))
+    assert [f["form"] for f in filings] == ["10-Q"]
+    assert filings[0]["url"] == "https://www.sec.gov/Archives/edgar/data/320193/000032019326000100/q.htm"
+    assert [f["form"] for f in insider] == ["4"]
+    assert all(call[2] == {"User-Agent": "test-agent test@example.com"} for call in s.calls)
+
+
+def test_fundamentals_latest_periodic_value():
+    e = edgar.Edgar("ua", session=_session())
+    f = e.fundamentals("AAPL")
+    assert f["revenue"] == {"value": 95, "period_end": "2026-09-30", "form": "10-Q",
+                            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax"}
+    assert f["net_income"]["value"] == 20
+    assert "cash" not in f
+
+
+def test_unknown_ticker():
+    with pytest.raises(edgar.EdgarError, match="not found"):
+        edgar.Edgar("ua", session=_session()).cik("ZZZZ")
