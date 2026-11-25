@@ -5,12 +5,15 @@ Prices are unadjusted on purpose: they match what a real fill would have paid.
 from __future__ import annotations
 
 import io
+import logging
 from datetime import date, timedelta
 
 import pandas as pd
 import requests
 
 STOOQ_URL = "https://stooq.com/q/d/l/"
+
+log = logging.getLogger(__name__)
 
 
 def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[list[dict], list[str]]:
@@ -61,13 +64,16 @@ def fetch_prices(tickers: list[str], start: date, end: date, *, primary=fetch_yf
                  fallback=fetch_stooq) -> tuple[list[dict], list[str]]:
     try:
         rows, failed = primary(tickers, start, end)
-    except Exception:
+    except Exception as e:
+        # Log the type only: exception messages and URLs can carry API keys.
+        log.warning("yfinance failed (%s); falling back to Stooq for %d tickers", type(e).__name__, len(tickers))
         rows, failed = [], list(tickers)
     still_failed: list[str] = []
     for t in failed:
         try:
             got = fallback(t, start, end)
-        except Exception:
+        except Exception as e:
+            log.warning("Stooq failed for %s (%s)", t, type(e).__name__)
             got = []
         if got:
             rows.extend(got)

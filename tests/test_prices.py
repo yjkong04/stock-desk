@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 
 import pandas as pd
@@ -57,3 +58,31 @@ def test_fetch_prices_primary_crash_falls_back_for_all():
     rows, failed = prices.fetch_prices(["AAA"], date(2026, 11, 24), date(2026, 11, 24),
                                        primary=primary, fallback=lambda t, s, e: [])
     assert rows == [] and failed == ["AAA"]
+
+
+def test_primary_crash_logs_exception_type_only(caplog):
+    def primary(tickers, start, end):
+        raise RuntimeError("yfinance broke")
+
+    with caplog.at_level(logging.WARNING, logger="desk.fetch.prices"):
+        prices.fetch_prices(["AAA"], date(2026, 11, 24), date(2026, 11, 24),
+                            primary=primary, fallback=lambda t, s, e: [])
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("RuntimeError" in r.getMessage() for r in warnings)
+    assert "yfinance broke" not in caplog.text
+
+
+def test_fallback_crash_logs_ticker_and_exception_type_only(caplog):
+    def primary(tickers, start, end):
+        return [], ["CCC"]
+
+    def fallback(ticker, start, end):
+        raise RuntimeError("down")
+
+    with caplog.at_level(logging.WARNING, logger="desk.fetch.prices"):
+        rows, failed = prices.fetch_prices(["CCC"], date(2026, 11, 24), date(2026, 11, 24),
+                                           primary=primary, fallback=fallback)
+    assert failed == ["CCC"]
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("CCC" in r.getMessage() and "RuntimeError" in r.getMessage() for r in warnings)
+    assert "down" not in caplog.text
