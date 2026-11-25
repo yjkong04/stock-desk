@@ -11,7 +11,7 @@ import tempfile
 from string import Template
 from typing import Callable, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from desk import config
 
@@ -30,6 +30,17 @@ class TickerAnalysis(BaseModel):
     risks: list[str]
     confidence: Literal["low", "medium", "high"]
     invalidation: str
+
+    @model_validator(mode="after")
+    def _trade_shape(self):
+        if self.action == "hold":
+            self.size_pct = 0.0
+        else:
+            if self.size_pct <= 0:
+                raise ValueError("buy/sell needs size_pct > 0")
+            if not self.evidence:
+                raise ValueError("buy/sell needs at least one evidence item")
+        return self
 
 
 class ClaudeError(RuntimeError):
@@ -75,6 +86,11 @@ $data
 """)
 
 
+def _dumps(obj) -> str:
+    # Escape "<" so fetched text can't close the <data> block early; still valid JSON, same values.
+    return json.dumps(obj, indent=1, default=str).replace("<", "\\u003c")
+
+
 def run_claude(prompt: str, schema: dict | None) -> str:
     cmd = [config.CLAUDE_BIN, "-p", "--model", config.CLAUDE_MODEL, "--tools", "", "--output-format", "json",
            "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config"]
@@ -98,6 +114,8 @@ def parse_cli_output(stdout: str, structured: bool):
         obj = json.loads(stdout)
     except json.JSONDecodeError as e:
         raise ClaudeError("Claude CLI returned output that isn't JSON") from e
+    if not isinstance(obj, dict):
+        raise ClaudeError("Claude CLI returned an unexpected JSON shape")
     if obj.get("is_error") or obj.get("subtype") != "success":
         raise ClaudeError(str(obj.get("result") or obj.get("subtype") or "unknown error")[:300])
     if not structured:
@@ -112,7 +130,7 @@ def parse_cli_output(stdout: str, structured: bool):
 def build_prompt(ticker: str, data: dict, portfolio: dict, past_summaries: list[str], missing: list[str]) -> str:
     payload = {"ticker": ticker, "portfolio": portfolio, "previous_summaries": past_summaries,
                "missing_data": missing, "market_data": data}
-    return PROMPT.substitute(max_pct=config.MAX_POSITION_PCT, data=json.dumps(payload, indent=1, default=str))
+    return PROMPT.substitute(max_pct=config.MAX_POSITION_PCT, data=_dumps(payload))
 
 
 def analyze_ticker(ticker: str, data: dict, portfolio: dict, past_summaries: list[str], missing: list[str],
@@ -133,5 +151,5 @@ def unverified_sources(analysis: TickerAnalysis, allowed_urls: set[str]) -> list
 
 
 def write_digest(summaries: dict[str, str], macro: dict, runner: Runner = run_claude) -> str:
-    prompt = DIGEST_PROMPT.substitute(data=json.dumps({"summaries": summaries, "macro": macro}, indent=1, default=str))
+    prompt = DIGEST_PROMPT.substitute(data=_dumps({"summaries": summaries, "macro": macro}))
     return parse_cli_output(runner(prompt, None), structured=False)
