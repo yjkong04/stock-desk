@@ -50,9 +50,36 @@ def test_fundamentals_latest_periodic_value():
     e = edgar.Edgar("ua", session=_session())
     f = e.fundamentals("AAPL")
     assert f["revenue"] == {"value": 95, "period_end": "2026-09-30", "form": "10-Q",
-                            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax"}
+                            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax", "start": None}
     assert f["net_income"]["value"] == 20
     assert "cash" not in f
+
+
+def _facts_session(us_gaap: dict):
+    return FakeSession({
+        edgar.TICKERS_URL: FakeResponse(json_data={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple"}}),
+        FACTS: FakeResponse(json_data={"facts": {"us-gaap": us_gaap}}),
+    })
+
+
+def test_fundamentals_prefers_quarter_over_year_to_date():
+    rev = {"units": {"USD": [
+        {"val": 300, "start": "2026-01-01", "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"},
+        {"val": 100, "start": "2026-07-01", "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"},
+    ]}}
+    f = edgar.Edgar("ua", session=_facts_session({
+        "RevenueFromContractWithCustomerExcludingAssessedTax": rev})).fundamentals("AAPL")
+    assert f["revenue"]["value"] == 100
+    assert f["revenue"]["start"] == "2026-07-01"
+
+
+def test_fundamentals_picks_newest_tag_not_first_listed():
+    old = {"units": {"USD": [{"val": 5, "end": "2018-12-31", "form": "10-K", "filed": "2019-02-01"}]}}
+    new = {"units": {"USD": [{"val": 95, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"}]}}
+    f = edgar.Edgar("ua", session=_facts_session({
+        "Revenues": old, "RevenueFromContractWithCustomerExcludingAssessedTax": new})).fundamentals("AAPL")
+    assert f["revenue"]["tag"] == "RevenueFromContractWithCustomerExcludingAssessedTax"
+    assert f["revenue"]["value"] == 95
 
 
 def test_unknown_ticker():

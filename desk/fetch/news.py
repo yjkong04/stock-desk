@@ -21,11 +21,10 @@ def company_news(ticker: str, since: date, until: date, api_key: str, session=re
     resp = session.get(FINNHUB_URL, params={"symbol": ticker, "from": since.isoformat(), "to": until.isoformat(),
                                             "token": api_key}, timeout=30)
     resp.raise_for_status()
-    items = sorted(resp.json() or [], key=lambda a: a.get("datetime", 0), reverse=True)[:limit]
+    items = sorted(resp.json() or [], key=lambda a: a.get("datetime", 0), reverse=True)
+    items = [a for a in items if a.get("url")][:limit]
     out = []
     for a in items:
-        if not a.get("url"):
-            continue
         ts = a.get("datetime")
         out.append({
             "headline": a.get("headline", ""),

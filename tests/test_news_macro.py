@@ -14,7 +14,7 @@ def test_company_news_sorted_limited_and_trimmed():
     ]
     s = FakeSession({news.FINNHUB_URL: FakeResponse(json_data=items)})
     out = news.company_news("AAA", date(2026, 11, 24), date(2026, 11, 25), "KEY", session=s, limit=2)
-    assert [a["headline"] for a in out] == ["Newer"]
+    assert [a["headline"] for a in out] == ["Newer", "Older"]
     assert len(out[0]["summary"]) == 600
     assert s.calls[0][1]["token"] == "KEY" and s.calls[0][1]["symbol"] == "AAA"
 

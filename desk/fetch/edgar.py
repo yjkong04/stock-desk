@@ -67,12 +67,24 @@ class Edgar:
         facts = self._get_json(FACTS_URL.format(cik=self.cik(ticker))).get("facts", {}).get("us-gaap", {})
         result: dict[str, dict] = {}
         for name, tags in FACT_TAGS.items():
+            # Consider every tag in the list and keep the one with the newest fact; ties keep list order.
+            best = None
             for tag in tags:
                 units = facts.get(tag, {}).get("units", {}).get("USD") or []
                 periodic = [u for u in units if u.get("form") in ("10-Q", "10-K") and "end" in u]
                 if not periodic:
                     continue
-                latest = max(periodic, key=lambda u: (u["end"], u.get("filed", "")))
-                result[name] = {"value": latest["val"], "period_end": latest["end"], "form": latest["form"], "tag": tag}
-                break
+                latest = max(periodic, key=_fact_key)
+                if best is None or _fact_key(latest) > _fact_key(best[1]):
+                    best = (tag, latest)
+            if best is not None:
+                tag, latest = best
+                result[name] = {"value": latest["val"], "period_end": latest["end"], "form": latest["form"],
+                                "tag": tag, "start": latest.get("start")}
         return result
+
+
+def _fact_key(u: dict) -> tuple[str, str, str]:
+    # Same period end: a 10-Q reports both a quarter and a year-to-date value. The later start is the shorter span.
+    # Instant facts (cash, assets) have no start, so they sort as "".
+    return (u["end"], u.get("start") or "", u.get("filed", ""))
