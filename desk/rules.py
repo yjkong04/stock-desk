@@ -1,6 +1,7 @@
 """Hard portfolio rules. Enforced in code; the AI can't override them."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 from desk import config
@@ -26,10 +27,10 @@ class RuleResult:
 
 def apply_rules(action: str, ticker: str, size_pct: float, state: PortfolioState,
                 max_position_pct: float = config.MAX_POSITION_PCT) -> RuleResult:
-    if action not in ("buy", "sell") or size_pct <= 0:
+    if action not in ("buy", "sell") or not math.isfinite(size_pct) or size_pct <= 0:
         return RuleResult(0.0)
     pv = state.portfolio_value
-    if pv <= 0:
+    if not math.isfinite(pv) or pv <= 0:
         return RuleResult(0.0, "The portfolio has no value to trade with.")
 
     wanted = size_pct * pv
