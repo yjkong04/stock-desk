@@ -1,0 +1,67 @@
+"""Altair chart presets: thin lines, no gridlines, SPY in quiet grey."""
+from __future__ import annotations
+
+import altair as alt
+import pandas as pd
+
+from desk.ui.theme import SANS, TOKENS
+
+RANGES: dict[str, int | None] = {"1W": 7, "1M": 31, "3M": 92, "1Y": 366, "All": None}
+_PORTFOLIO, _SPY = "Your paper portfolio", "SPY"
+
+
+def filter_range(df: pd.DataFrame, key: str, date_col: str = "date") -> pd.DataFrame:
+    days = RANGES[key]
+    if days is None or df.empty:
+        return df
+    dates = pd.to_datetime(df[date_col])
+    return df[dates >= dates.max() - pd.Timedelta(days, "D")]
+
+
+def _style(chart):
+    return (chart.configure_view(strokeWidth=0)
+            .configure_axis(grid=False, domain=False, ticks=False, labelColor=TOKENS["ink_muted"],
+                            labelFont=SANS, labelFontSize=11, title=None)
+            .configure_legend(labelFont=SANS, labelColor=TOKENS["ink_muted"], labelFontSize=12))
+
+
+def equity_chart(df: pd.DataFrame):
+    d = df.assign(date=pd.to_datetime(df["date"]))
+    long = d.melt(id_vars="date", value_vars=["portfolio_value", "spy_value"], var_name="series", value_name="value")
+    long["series"] = long["series"].map({"portfolio_value": _PORTFOLIO, "spy_value": _SPY})
+    domain = [_PORTFOLIO, _SPY]
+    lines = alt.Chart(long).mark_line().encode(
+        x=alt.X("date:T", axis=alt.Axis(format="%b %d", labelAngle=0)),
+        y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="$,.0f")),
+        color=alt.Color("series:N", scale=alt.Scale(domain=domain, range=[TOKENS["ink"], TOKENS["benchmark"]]),
+                        legend=alt.Legend(orient="top", title=None)),
+        size=alt.Size("series:N", scale=alt.Scale(domain=domain, range=[2, 1.5]), legend=None),
+    )
+    hover = alt.selection_point(fields=["date"], nearest=True, on="mouseover", empty=False)
+    rule = alt.Chart(d).mark_rule(color=TOKENS["hairline"]).encode(
+        x="date:T",
+        opacity=alt.condition(hover, alt.value(1), alt.value(0)),
+        tooltip=[alt.Tooltip("date:T", title="Date", format="%b %d, %Y"),
+                 alt.Tooltip("portfolio_value:Q", title="Portfolio", format="$,.2f"),
+                 alt.Tooltip("spy_value:Q", title="SPY", format="$,.2f")],
+    ).add_params(hover)
+    return _style(alt.layer(lines, rule).properties(height=280))
+
+
+def price_chart(df: pd.DataFrame):
+    d = df.assign(date=pd.to_datetime(df["date"]))
+    chart = alt.Chart(d).mark_line(strokeWidth=2, color=TOKENS["ink"]).encode(
+        x=alt.X("date:T", axis=alt.Axis(format="%b %d", labelAngle=0)),
+        y=alt.Y("close:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="$,.2f")),
+        tooltip=[alt.Tooltip("date:T", title="Date", format="%b %d, %Y"),
+                 alt.Tooltip("close:Q", title="Close", format="$,.2f")],
+    ).properties(height=220)
+    return _style(chart)
+
+
+def sparkline(df: pd.DataFrame, up: bool):
+    d = df.assign(date=pd.to_datetime(df["date"]))
+    return alt.Chart(d).mark_line(strokeWidth=1.5, color=TOKENS["gain" if up else "loss"]).encode(
+        x=alt.X("date:T", axis=None),
+        y=alt.Y("close:Q", axis=None, scale=alt.Scale(zero=False)),
+    ).properties(width=60, height=24).configure_view(strokeWidth=0)
