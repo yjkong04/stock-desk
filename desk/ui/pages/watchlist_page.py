@@ -27,8 +27,12 @@ def fundamentals_rows(fundamentals: dict) -> list[tuple[str, str, str]]:
     rows = []
     for key, label in LABELS.items():
         f = fundamentals.get(key)
-        if f:
-            rows.append((label, fmt_big_money(f["value"]), f"{f['form']}, period ending {f['period_end']}"))
+        if not isinstance(f, dict):
+            continue
+        value, form, period = f.get("value"), f.get("form"), f.get("period_end")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not form or not period:
+            continue
+        rows.append((label, fmt_big_money(value), f"{form}, period ending {period}"))
     return rows
 
 
@@ -58,14 +62,24 @@ def _detail(conn, ticker: str, today) -> None:
         closes = db.recent_closes(conn, ticker, today, 200)
         if closes:
             st.altair_chart(charts.price_chart(pd.DataFrame(closes)), use_container_width=True)
-        latest = snapshot.latest(config.RAW_DIR, f"ticker_{ticker}")
-        data = latest[1]["data"] if latest else {}
-        rows = fundamentals_rows(data.get("fundamentals", {}))
+        try:
+            latest = snapshot.latest(config.RAW_DIR, f"ticker_{ticker}")
+        except (json.JSONDecodeError, OSError, ValueError):
+            latest = None
+            show('<p class="sd-muted">Couldn\'t read the latest filings data.</p>')
+        payload = latest[1] if latest else None
+        data = (payload.get("data") if isinstance(payload, dict) else None) or {}
+        if not isinstance(data, dict):
+            data = {}
+        fundamentals = data.get("fundamentals") or {}
+        rows = fundamentals_rows(fundamentals if isinstance(fundamentals, dict) else {})
         if rows:
             show('<p class="sd-label">Fundamentals (from SEC filings)</p>')
             show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {esc(label)} '
                          f'<span class="sd-muted">· {esc(asof)}</span></p>' for label, v, asof in rows))
-        insider = data.get("insider_filings", [])
+        insider = data.get("insider_filings") or []
+        insider = [f for f in insider if isinstance(f, dict) and isinstance(f.get("url"), str)
+                   and isinstance(f.get("filed"), str)] if isinstance(insider, list) else []
         if insider:
             show('<p class="sd-label">Insider filings (Form 4)</p><ul class="sd-list">' +
                  "".join(f"<li>{link(f['url'], 'Form 4 filed ' + f['filed'])}</li>" for f in insider) + "</ul>")
@@ -74,8 +88,12 @@ def _detail(conn, ticker: str, today) -> None:
         if history:
             show('<p class="sd-label">What the AI said</p>')
             for h in history:
+                try:
+                    text = json.loads(h["summary_json"])["summary"]
+                except (ValueError, KeyError, TypeError):
+                    continue
                 show(f'<p class="sd-body"><span class="sd-muted">{esc(h["as_of_date"])} · </span>'
-                     f'{esc(json.loads(h["summary_json"])["summary"])}</p>')
+                     f'{esc(text)}</p>')
 
 
 def render(conn, now: datetime) -> None:
@@ -98,7 +116,7 @@ def render(conn, now: datetime) -> None:
                 c2.altair_chart(charts.sparkline(pd.DataFrame(closes), up=(change or 0) >= 0))
             if change is not None:
                 c3.markdown(f'<p class="sd-num sd-{"gain" if change >= 0 else "loss"}">{fmt_pct(change)} '
-                            f'<span class="sd-muted">30 days</span></p>', unsafe_allow_html=True)
+                            f'<span class="sd-muted">30 sessions</span></p>', unsafe_allow_html=True)
             if c4.button("Remove", key=f"remove-{t}"):
                 db.remove_ticker(conn, t)
                 st.rerun()

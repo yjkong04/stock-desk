@@ -15,3 +15,62 @@ def test_fundamentals_rows_formats_known_metrics_in_order():
 def test_thirty_day_change():
     assert w.thirty_day_change([{"close": 100.0}, {"close": 110.0}]) == pytest.approx(0.10)
     assert w.thirty_day_change([{"close": 100.0}]) is None
+
+
+def test_fundamentals_rows_skips_malformed_entries():
+    good = {"value": 5_000_000, "period_end": "2026-09-30", "form": "10-K"}
+    rows = w.fundamentals_rows({
+        "revenue": {"period_end": "2026-09-30", "form": "10-K"},
+        "net_income": {"value": None, "period_end": "2026-09-30", "form": "10-K"},
+        "cash": "garbage",
+        "long_term_debt": {"value": 1, "form": "10-K"},
+        "total_assets": good,
+    })
+    assert rows == [("Total assets", "$5M", "10-K, period ending 2026-09-30")]
+
+
+def _paths(tmp_path, monkeypatch):
+    from desk import config
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(config, "FIDELITY_DIR", tmp_path / "no-fidelity-here")
+    monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
+
+
+def test_seeded_watchlist_survives_corrupt_data_and_escapes(tmp_path, monkeypatch):
+    from datetime import date, datetime, timedelta, timezone
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    from desk import config, db
+
+    _paths(tmp_path, monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    now = datetime(2026, 11, 25, 5, 0, tzinfo=timezone.utc)
+    tickers = [f"T{chr(65 + i)}" for i in range(25)]
+    for i, t in enumerate(tickers):
+        db.add_ticker(conn, t, now + timedelta(seconds=i))
+    first = db.active_watchlist(conn)[0]
+    folder = config.RAW_DIR / "2026-11-24"
+    folder.mkdir(parents=True)
+    (folder / f"ticker_{first}.json").write_text("{not valid json")
+    run_id = db.create_run(conn, date(2026, 11, 24), "nightly", now)
+    db.save_summary(conn, run_id, first, date(2026, 11, 23), '{"summary": "<script>alert(1)</script>"}')
+    db.save_summary(conn, run_id, first, date(2026, 11, 24), "not json")
+    conn.close()
+
+    app = str(Path(__file__).resolve().parent.parent / "app.py")
+    at = AppTest.from_file(app, default_timeout=30).run()
+    assert not at.exception
+    texts = [m.value for m in at.markdown]
+    assert not any("<script>" in t for t in texts)
+    assert any("&lt;script&gt;" in t for t in texts)
+    assert any("Couldn't read the latest filings data" in t for t in texts)
+
+    # a 26th ticker is refused with the "full" message, no crash
+    at.text_input[0].set_value("ZZZ")
+    next(b for b in at.button if b.label == "Add").click()
+    at.run()
+    assert not at.exception
+    assert any("watchlist is full" in m.value for m in at.markdown)
