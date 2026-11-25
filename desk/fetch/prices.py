@@ -1,0 +1,76 @@
+"""Daily open/close prices. yfinance first, Stooq as a fallback.
+
+Prices are unadjusted on purpose: they match what a real fill would have paid.
+"""
+from __future__ import annotations
+
+import io
+from datetime import date, timedelta
+
+import pandas as pd
+import requests
+
+STOOQ_URL = "https://stooq.com/q/d/l/"
+
+
+def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[list[dict], list[str]]:
+    rows: list[dict] = []
+    failed: list[str] = []
+    for t in tickers:
+        if isinstance(df.columns, pd.MultiIndex):
+            if t not in df.columns.get_level_values(0):
+                failed.append(t)
+                continue
+            sub = df[t]
+        else:
+            sub = df
+        sub = sub.dropna(subset=["Open", "Close"])
+        if sub.empty:
+            failed.append(t)
+            continue
+        for idx, r in sub.iterrows():
+            rows.append({"ticker": t, "date": pd.Timestamp(idx).date().isoformat(),
+                         "open": float(r["Open"]), "close": float(r["Close"]), "source": source})
+    return rows, failed
+
+
+def fetch_yfinance(tickers: list[str], start: date, end: date) -> tuple[list[dict], list[str]]:
+    import yfinance as yf
+
+    df = yf.download(tickers, start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(),
+                     auto_adjust=False, progress=False, group_by="ticker", threads=False)
+    return frame_to_rows(df, tickers, "yfinance")
+
+
+def fetch_stooq(ticker: str, start: date, end: date, session=requests) -> list[dict]:
+    resp = session.get(STOOQ_URL, params={"s": f"{ticker.lower()}.us", "i": "d",
+                                          "d1": start.strftime("%Y%m%d"), "d2": end.strftime("%Y%m%d")}, timeout=30)
+    resp.raise_for_status()
+    try:
+        df = pd.read_csv(io.StringIO(resp.text))
+    except Exception:
+        return []
+    if not {"Date", "Open", "Close"} <= set(df.columns) or df.empty:
+        return []
+    df = df.dropna(subset=["Open", "Close"])
+    return [{"ticker": ticker, "date": str(r["Date"]), "open": float(r["Open"]), "close": float(r["Close"]),
+             "source": "stooq"} for _, r in df.iterrows()]
+
+
+def fetch_prices(tickers: list[str], start: date, end: date, *, primary=fetch_yfinance,
+                 fallback=fetch_stooq) -> tuple[list[dict], list[str]]:
+    try:
+        rows, failed = primary(tickers, start, end)
+    except Exception:
+        rows, failed = [], list(tickers)
+    still_failed: list[str] = []
+    for t in failed:
+        try:
+            got = fallback(t, start, end)
+        except Exception:
+            got = []
+        if got:
+            rows.extend(got)
+        else:
+            still_failed.append(t)
+    return rows, still_failed

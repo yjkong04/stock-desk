@@ -38,3 +38,31 @@ def make_proposal(conn, ticker="AAA", action="buy", size_pct=0.1, as_of=date(202
     return portfolio.create_proposal(
         conn, run_id=run_id, ticker=ticker, as_of_date=as_of, analysis=FakeAnalysis(action, confidence),
         size_pct=size_pct, rule_note=None, incomplete_data=False, late=False, now=now)
+
+
+import requests  # noqa: E402
+
+
+class FakeResponse:
+    def __init__(self, text: str = "", json_data=None, status: int = 200):
+        self.text, self._json, self.status_code = text, json_data, status
+
+    def json(self):
+        return self._json
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"{self.status_code} error")
+
+
+class FakeSession:
+    """Routes GET requests by exact URL (query params are passed separately)."""
+
+    def __init__(self, routes: dict[str, FakeResponse]):
+        self.routes, self.calls = routes, []
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.calls.append((url, params, headers))
+        if url not in self.routes:
+            return FakeResponse(status=404)
+        return self.routes[url]

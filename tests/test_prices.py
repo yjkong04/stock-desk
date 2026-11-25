@@ -1,0 +1,59 @@
+from datetime import date
+
+import pandas as pd
+
+from desk.fetch import prices
+from tests.helpers import FakeResponse, FakeSession
+
+
+def _multi_frame():
+    idx = pd.to_datetime(["2026-11-23", "2026-11-24"])
+    cols = pd.MultiIndex.from_product([["AAA", "BBB"], ["Open", "Close"]])
+    data = [[10, 11, None, None], [12, 13, None, None]]
+    return pd.DataFrame(data, index=idx, columns=cols)
+
+
+def test_frame_to_rows_multiindex():
+    rows, failed = prices.frame_to_rows(_multi_frame(), ["AAA", "BBB", "CCC"], "yfinance")
+    assert rows == [
+        {"ticker": "AAA", "date": "2026-11-23", "open": 10.0, "close": 11.0, "source": "yfinance"},
+        {"ticker": "AAA", "date": "2026-11-24", "open": 12.0, "close": 13.0, "source": "yfinance"},
+    ]
+    assert failed == ["BBB", "CCC"]
+
+
+def test_stooq_parses_csv():
+    csv_text = "Date,Open,High,Low,Close,Volume\n2026-11-24,20,21,19,20.5,1000\n"
+    session = FakeSession({prices.STOOQ_URL: FakeResponse(text=csv_text)})
+    rows = prices.fetch_stooq("BBB", date(2026, 11, 20), date(2026, 11, 24), session=session)
+    assert rows == [{"ticker": "BBB", "date": "2026-11-24", "open": 20.0, "close": 20.5, "source": "stooq"}]
+    assert session.calls[0][1]["s"] == "bbb.us"
+
+
+def test_stooq_no_data():
+    session = FakeSession({prices.STOOQ_URL: FakeResponse(text="No data")})
+    assert prices.fetch_stooq("BBB", date(2026, 11, 20), date(2026, 11, 24), session=session) == []
+
+
+def test_fetch_prices_uses_fallback_then_reports_failures():
+    def primary(tickers, start, end):
+        return [{"ticker": "AAA", "date": "2026-11-24", "open": 1.0, "close": 2.0, "source": "yfinance"}], ["BBB", "CCC"]
+
+    def fallback(ticker, start, end):
+        if ticker == "BBB":
+            return [{"ticker": "BBB", "date": "2026-11-24", "open": 3.0, "close": 4.0, "source": "stooq"}]
+        raise RuntimeError("down")
+
+    rows, failed = prices.fetch_prices(["AAA", "BBB", "CCC"], date(2026, 11, 24), date(2026, 11, 24),
+                                       primary=primary, fallback=fallback)
+    assert {r["ticker"] for r in rows} == {"AAA", "BBB"}
+    assert failed == ["CCC"]
+
+
+def test_fetch_prices_primary_crash_falls_back_for_all():
+    def primary(tickers, start, end):
+        raise RuntimeError("yfinance broke")
+
+    rows, failed = prices.fetch_prices(["AAA"], date(2026, 11, 24), date(2026, 11, 24),
+                                       primary=primary, fallback=lambda t, s, e: [])
+    assert rows == [] and failed == ["AAA"]
