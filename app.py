@@ -1,0 +1,39 @@
+"""stock-desk dashboard. Run with: uv run streamlit run app.py"""
+import streamlit as st
+
+from desk import clock, config, db
+from desk.ui import theme
+from desk.ui.pages import brief, portfolio_page, proposals_page, runlog_page, scorecard_page, watchlist_page
+
+st.set_page_config(page_title="stock-desk", layout="centered")
+theme.inject()
+
+
+@st.cache_resource
+def get_conn(path: str):
+    return db.connect(path, check_same_thread=False)
+
+
+conn = get_conn(str(config.DB_PATH))
+now = clock.utcnow()
+pending = db.count_pending(conn)
+
+st.markdown("# stock-desk")
+tabs = st.tabs(["Brief", f"Proposals ({pending})" if pending else "Proposals", "Portfolio", "Scorecard",
+                "Watchlist", "Holdings", "Run log"])
+with tabs[0]:
+    brief.render(conn, now)
+with tabs[1]:
+    proposals_page.render(conn, now)
+with tabs[2]:
+    portfolio_page.render(conn, now)
+with tabs[3]:
+    scorecard_page.render(conn, now)
+with tabs[4]:
+    watchlist_page.render(conn, now)
+with tabs[5]:
+    # Imported here only: real holdings stay inside this tab and never touch the database.
+    from desk.ui.pages import holdings_page
+    holdings_page.render()
+with tabs[6]:
+    runlog_page.render(conn, now)
