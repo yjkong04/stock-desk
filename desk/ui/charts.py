@@ -70,5 +70,5 @@ def sparkline(df: pd.DataFrame, up: bool):
     return alt.Chart(d).mark_line(strokeWidth=1.5, color=TOKENS["gain" if up else "loss"]).encode(
         x=alt.X("date:T", axis=None),
         y=alt.Y("close:Q", axis=None, scale=alt.Scale(zero=False, nice=False)),
-    ).properties(width=SPARK_W, height=SPARK_H, padding=2,
+    ).properties(width=SPARK_W, height=SPARK_H, padding={"left": 2, "right": 2, "top": 2, "bottom": 2},
                  autosize=alt.AutoSizeParams(type="pad", contains="content")).configure_view(strokeWidth=0)
