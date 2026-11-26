@@ -89,19 +89,29 @@ def _skip_symbol(symbol: str) -> bool:
     return not symbol or " " in symbol or symbol.lower() == "pending activity"
 
 
+def _columns(fieldnames) -> dict[str, str]:
+    """Normalized name (trimmed, casefolded) -> the header exactly as written in the file."""
+    out: dict[str, str] = {}
+    for name in fieldnames:
+        if name is not None:
+            out.setdefault(name.strip().casefold(), name)
+    return out
+
+
 def load(path: Path) -> Holdings:
     merged: dict[str, Position] = {}
     try:
         with Path(path).open(newline="", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
-            if not reader.fieldnames or not {"Symbol", "Current value"} <= set(reader.fieldnames):
+            cols = _columns(reader.fieldnames or [])
+            if "symbol" not in cols or "current value" not in cols:
                 raise HoldingsError("This doesn't look like a Fidelity positions export (no Symbol or Current value column).")
             for row in reader:
-                symbol = (row.get("Symbol") or "").strip()
-                value = parse_money(row.get("Current value"))
+                symbol = (row.get(cols["symbol"]) or "").strip()
+                value = parse_money(row.get(cols["current value"]))
                 if _skip_symbol(symbol) or value is None or value <= 0:
                     continue
-                description = (row.get("Description") or "").strip()
+                description = (row.get(cols["description"]) or "").strip() if "description" in cols else ""
                 key = symbol.rstrip("*")
                 if key in merged:
                     old = merged[key]

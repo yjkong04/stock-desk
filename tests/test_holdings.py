@@ -87,3 +87,19 @@ def test_latest_csv_skips_vanished_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "stat", flaky)
     assert holdings.latest_csv(tmp_path) == good
+
+
+def test_header_matching_ignores_whitespace_and_case(tmp_path):
+    p = tmp_path / "export.csv"
+    p.write_text("Account Number, Symbol ,Description,Current Value \n"
+                 "X11111111,AAAA,AAAA INC,$1000.00\n"
+                 "X11111111,CASHX**,MONEY MARKET,$250.00\n")
+    h = holdings.load(p)
+    assert [(x.symbol, x.value) for x in h.positions] == [("AAAA", 1000.0), ("CASHX", 250.0)]
+    assert "X11111111" not in repr(h)
+
+
+def test_lowercase_symbol_header_works(tmp_path):
+    p = tmp_path / "export.csv"
+    p.write_text("symbol,description,current value\nAAAA,AAAA INC,$5.00\n")
+    assert holdings.load(p).total == 5.0
