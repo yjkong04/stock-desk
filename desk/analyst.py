@@ -106,8 +106,9 @@ def _dumps(obj) -> str:
     return json.dumps(obj, indent=1, default=str).replace("<", "\\u003c")
 
 
-def run_claude(prompt: str, schema: dict | None) -> str:
-    cmd = [config.CLAUDE_BIN, "-p", "--model", config.CLAUDE_MODEL, "--tools", "", "--output-format", "json",
+def run_claude(prompt: str, schema: dict | None, model: str | None = None) -> str:
+    model = model or config.CLAUDE_TICKER_MODEL
+    cmd = [config.CLAUDE_BIN, "-p", "--model", model, "--tools", "", "--output-format", "json",
            "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config"]
     if schema is not None:
         cmd += ["--json-schema", json.dumps(schema)]
@@ -183,6 +184,10 @@ def unverified_sources(analysis: TickerAnalysis, allowed_urls: set[str]) -> list
     return [e.url for e in analysis.evidence if e.url not in allowed_urls]
 
 
-def write_digest(summaries: dict[str, str], macro: dict, runner: Runner = run_claude) -> str:
+def _run_digest_model(prompt: str, schema: dict | None) -> str:
+    return run_claude(prompt, schema, model=config.CLAUDE_DIGEST_MODEL)
+
+
+def write_digest(summaries: dict[str, str], macro: dict, runner: Runner = _run_digest_model) -> str:
     prompt = DIGEST_PROMPT.substitute(data=_dumps({"summaries": summaries, "macro": macro}))
     return parse_cli_output(runner(prompt, None), structured=False)

@@ -36,7 +36,8 @@ FRED_SERIES = {
 }
 
 CLAUDE_BIN = os.environ.get("DESK_CLAUDE_BIN", "claude")
-CLAUDE_MODEL = "opus"
+CLAUDE_TICKER_MODEL = "sonnet"  # one call per watchlist ticker, every night
+CLAUDE_DIGEST_MODEL = "opus"    # one call per night for the Morning Brief digest
 CLAUDE_TIMEOUT_S = 600
 STALE_LOCK_HOURS = 6
 
