@@ -8,7 +8,7 @@ import streamlit as st
 
 from desk import clock, config, db
 from desk import market_calendar as mc
-from desk.ui.components import card, esc, fmt_date, fmt_pct, fmt_time, show, stat, status_dot, tone
+from desk.ui.components import card, esc, esc_block, fmt_date, fmt_pct, fmt_time, show, stat, status_dot, tone
 
 TZ = ZoneInfo(config.MARKET_TZ)
 
@@ -68,7 +68,7 @@ def render(conn, now: datetime) -> None:
         show('<p class="sd-card-title">Overnight</p>')
         digest = db.latest_digest(conn)
         if digest:
-            paragraphs = "".join(f'<p class="sd-body">{esc(p)}</p>' for p in digest["text"].split("\n") if p.strip())
+            paragraphs = "".join(f'<p class="sd-body">{esc_block(p)}</p>' for p in digest["text"].splitlines() if p.strip())
             show(paragraphs)
         else:
             show('<p class="sd-muted">The digest appears after the first nightly run.</p>')

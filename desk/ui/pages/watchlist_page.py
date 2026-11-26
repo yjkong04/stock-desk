@@ -10,7 +10,7 @@ import streamlit as st
 
 from desk import clock, config, db, snapshot
 from desk.ui import charts
-from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, link, show
+from desk.ui.components import card, esc, esc_block, fmt_big_money, fmt_money, fmt_pct, link, show
 
 LABELS = {
     "revenue": "Revenue",
@@ -93,7 +93,7 @@ def _detail(conn, ticker: str, today) -> None:
                 except (ValueError, KeyError, TypeError):
                     continue
                 show(f'<p class="sd-body"><span class="sd-muted">{esc(h["as_of_date"])} · </span>'
-                     f'{esc(text)}</p>')
+                     f'{esc_block(text)}</p>')
 
 
 def render(conn, now: datetime) -> None:

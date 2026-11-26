@@ -18,7 +18,18 @@ def esc(s) -> str:
     return html.escape("" if s is None else str(s), quote=True)
 
 
+def _lines(s) -> list[str]:
+    return ("" if s is None else str(s)).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def esc_block(s) -> str:
+    """esc() for multi-line text inside HTML: line breaks become <br>, because a blank line ends an HTML
+    block and lets the rest render as Markdown (images, links)."""
+    return "<br>".join(esc(line) for line in _lines(s))
+
+
 def link(url: str, text: str) -> str:
+    text = " ".join(_lines(text))
     if urlparse(url or "").scheme not in ("http", "https"):
         return esc(text)
     return f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(text)}</a>'
