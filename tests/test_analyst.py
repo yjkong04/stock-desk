@@ -137,3 +137,28 @@ def test_sell_with_zero_size_is_rejected():
 def test_non_object_cli_output_is_claude_error(out):
     with pytest.raises(analyst.ClaudeError, match="unexpected JSON shape"):
         analyst.parse_cli_output(out, structured=True)
+
+
+def test_trade_without_evidence_twice_raises_no_evidence_with_hold_fallback():
+    no_ev = dict(GOOD, evidence=[])
+    r = Runner(cli(no_ev), cli(dict(GOOD, size_pct=0)))
+    with pytest.raises(analyst.NoEvidenceError) as ei:
+        analyze(r)
+    assert isinstance(ei.value, analyst.AnalysisError)
+    assert len(r.calls) == 2
+    hold = ei.value.analysis
+    assert hold is not None and hold.action == "hold" and hold.size_pct == 0 and hold.summary == GOOD["summary"]
+
+
+def test_other_invalid_output_after_trade_shape_is_plain_analysis_error():
+    r = Runner(cli(dict(GOOD, evidence=[])), cli(result="not json"))
+    with pytest.raises(analyst.AnalysisError) as ei:
+        analyze(r)
+    assert not isinstance(ei.value, analyst.NoEvidenceError)
+
+
+def test_prompt_says_hold_when_no_citable_sources():
+    rule = "No citable sources were fetched"
+    p = analyst.build_prompt("AAA", {}, {"cash_pct": 1.0, "citable_sources": 0}, [], [])
+    assert rule in p.split("<data>")[0] and '"hold"' in p.split("<data>")[0].split(rule)[1].splitlines()[0]
+    assert rule not in analyst.build_prompt("AAA", {}, {"cash_pct": 1.0, "citable_sources": 3}, [], [])

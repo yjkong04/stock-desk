@@ -135,6 +135,12 @@ def expire_pending(conn, today: date) -> int:
     return len(ids)
 
 
+def unpriced_for_marking(conn, day: date) -> list[str]:
+    """SPY and held tickers with no close for exactly `day`. Marking with older closes would be misleading."""
+    need = [config.BENCHMARK] + sorted(positions(conn))
+    return [t for t in need if db.get_price(conn, t, day, "close") is None]
+
+
 def mark_to_market(conn, day: date) -> dict | None:
     spy = db.latest_close_on_or_before(conn, config.BENCHMARK, day)
     if spy is None:

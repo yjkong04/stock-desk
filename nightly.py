@@ -67,31 +67,50 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
         todo = [t for t in watch if t not in done]
         if prior and not todo:
             return "up-to-date"
-        run_id = db.create_run(conn, day, "retry" if prior else "nightly", now)
+        kind = "retry" if prior else "nightly"
+        run_id = db.create_run(conn, day, kind, now)
+        started = clock.utcnow()
+
+        def current_time() -> datetime:
+            # `now` advanced by the time this run has taken so far (main() passes the real clock as `now`).
+            return now + (clock.utcnow() - started)
+
         try:
             notes: list[str] = []
 
-            # 1. Prices: long history for new tickers, a short overlap for the rest.
+            # 1. Prices: long history for new tickers; for the rest, from the day after the last stored price
+            #    (so a gap gets backfilled), with at least a 10-day overlap.
             universe = sorted(set(watch) | set(portfolio.positions(conn)) | {config.BENCHMARK}
                               | set(db.tickers_needing_outcomes(conn)))
-            new = [t for t in universe if db.last_price_date(conn, t) is None]
-            old = [t for t in universe if t not in new]
+            by_start: dict = {}
+            for t in universe:
+                last = db.last_price_date(conn, t)
+                start = (day - timedelta(days=config.PRICE_HISTORY_DAYS) if last is None
+                         else min(last + timedelta(days=1), day - timedelta(days=10)))
+                by_start.setdefault(start, []).append(t)
             rows, failed = [], []
-            for group, start in ((new, day - timedelta(days=config.PRICE_HISTORY_DAYS)), (old, day - timedelta(days=10))):
-                if group:
-                    r, f = deps.fetch_prices(group, start, day)
-                    rows += r
-                    failed += f
+            for start in sorted(by_start):
+                r, f = deps.fetch_prices(by_start[start], start, day)
+                rows += r
+                failed += f
             db.upsert_prices(conn, rows)
             snapshot.save(raw_dir, day, "prices", rows)
             if failed:
                 notes.append(f"No prices for: {', '.join(failed)}")
+            no_price_today = set(failed) | {t for t in universe if db.get_price(conn, t, day, "close") is None}
+
+            def mark() -> None:
+                unpriced = portfolio.unpriced_for_marking(conn, day)
+                if unpriced:
+                    notes.append(f"Mark-to-market skipped: no prices for {', '.join(unpriced)} on {day.isoformat()}.")
+                else:
+                    portfolio.mark_to_market(conn, day)
 
             # 2. Ledger upkeep. Each step is independent; one failing doesn't stop the others.
             for label, step in (
                 ("Fills", lambda: portfolio.fill_approved(conn, day)),
                 ("Expiry", lambda: portfolio.expire_pending(conn, day)),
-                ("Mark-to-market", lambda: portfolio.mark_to_market(conn, day)),
+                ("Mark-to-market", mark),
                 ("Scorecard", lambda: scorecard.update_outcomes(conn, day)),
             ):
                 try:
@@ -112,20 +131,31 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
             # 4. One analysis per ticker.
             last_ok = db.last_ok_date(conn, before=day)
             default_since = last_ok + timedelta(days=1) if last_ok else day - timedelta(days=7)
-            late = now >= mc.session_open(mc.next_trading_day(day))
+            next_open = mc.session_open(mc.next_trading_day(day))
             ok = 0
             for t in todo:
                 try:
                     since = default_since if db.recent_summaries(conn, t, 1) else day - timedelta(days=7)
                     td = deps.gather(t, day, since, since, db.recent_closes(conn, t, day, 30))
+                    if t in no_price_today:
+                        td.missing.append(f"prices (no data for {day.isoformat()})")
                     snapshot.save(raw_dir, day, f"ticker_{t}", {"data": td.data, "missing": td.missing})
                     state = portfolio.state_at(conn, portfolio.held_prices(conn, day))
                     pv = state.portfolio_value
                     port = {"cash_pct": round(state.cash / pv, 4) if pv else 0.0,
                             "position_pct": round(state.holdings_value.get(t, 0.0) / pv, 4) if pv else 0.0,
-                            "max_position_pct": config.MAX_POSITION_PCT, "long_only": True}
+                            "max_position_pct": config.MAX_POSITION_PCT, "long_only": True,
+                            "citable_sources": len(td.urls)}
                     past = db.recent_summaries(conn, t, config.SUMMARY_HISTORY)
-                    a = deps.analyze(t, td.data, port, past, td.missing)
+                    try:
+                        a = deps.analyze(t, td.data, port, past, td.missing)
+                    except analyst.NoEvidenceError as e:
+                        # A trade with nothing cited is never a proposal, but the night's review still counts.
+                        if e.analysis is not None:
+                            db.save_summary(conn, run_id, t, day, e.analysis.model_dump_json())
+                        db.record_ticker(conn, run_id, t, "ok", "Proposal dropped: no cited evidence.")
+                        ok += 1
+                        continue
                     db.save_summary(conn, run_id, t, day, a.model_dump_json())
                     note = None
                     if a.action != "hold":
@@ -135,9 +165,11 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
                         else:
                             rr = apply_rules(a.action, t, a.size_pct, state)
                             if rr.size_pct > 0:
+                                at = current_time()
                                 portfolio.create_proposal(conn, run_id=run_id, ticker=t, as_of_date=day, analysis=a,
                                                           size_pct=rr.size_pct, rule_note=rr.note,
-                                                          incomplete_data=bool(td.missing), late=late, now=now)
+                                                          incomplete_data=bool(td.missing), late=at >= next_open,
+                                                          now=at)
                             else:
                                 note = f"Proposal dropped by the rules: {rr.note}"
                     db.record_ticker(conn, run_id, t, "ok", note)
@@ -164,7 +196,8 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
             deps.notify({
                 "ok": waiting,
                 "partial": f"Partial run: {_plural(failed_n, 'ticker')} failed. {waiting}",
-                "failed": "Run failed: no tickers were analyzed. A retry runs at 10am.",
+                "failed": ("Run failed: no tickers were analyzed. A retry runs at 10am." if kind == "nightly"
+                           else "Run failed: no tickers were analyzed. Check the Run log."),
             }[status])
             return status
         except Exception as e:

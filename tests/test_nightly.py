@@ -181,3 +181,129 @@ def test_partial_run_retries_only_failed_ticker(env):
     assert retried == ["BBB"]
     rows = env.conn().execute("SELECT ticker FROM proposals ORDER BY ticker").fetchall()
     assert [r["ticker"] for r in rows] == ["AAA", "BBB"]
+
+
+SAT_NOV_28 = datetime(2026, 11, 28, 5, 0, tzinfo=UTC)  # analyzes Fri Nov 27
+
+
+def _hold_aaa(env):
+    """Give the paper portfolio an AAA position (synthetic fill)."""
+    c = env.conn()
+    pid = c.execute("SELECT id FROM proposals").fetchone()[0]
+    c.execute("INSERT INTO fills (proposal_id, ticker, side, shares, price, filled_on) VALUES (?, 'AAA', 'buy', 10, 100, '2026-11-24')",
+              (pid,))
+    c.execute("UPDATE proposals SET status='filled' WHERE id=?", (pid,))
+    c.commit()
+    c.close()
+
+
+def test_price_outage_skips_mark_to_market_and_flags_missing_prices(env):
+    assert env.run(MIDNIGHT_WED) == "ok"
+    _hold_aaa(env)
+    seen = []
+
+    def no_aaa_today(tickers, start, end):
+        rows, _ = fake_prices(tickers, start, end)
+        rows = [r for r in rows if not (r["ticker"] == "AAA" and r["date"] >= "2026-11-25")]
+        return rows, (["AAA"] if "AAA" in tickers else [])
+
+    def analyze(t, data, port, past, missing):
+        seen.append(missing)
+        return good_analysis(t, data, port, past, missing)
+
+    assert env.run(SAT_NOV_28, analyze=analyze, prices=no_aaa_today) == "ok"
+    c = env.conn()
+    assert [r[0] for r in c.execute("SELECT date FROM equity ORDER BY date")] == ["2026-11-24"]
+    notes = c.execute("SELECT notes FROM runs ORDER BY id DESC").fetchone()[0]
+    assert "Mark-to-market skipped: no prices for AAA on 2026-11-27." in notes
+    assert any("prices" in m for m in seen[-1])
+    assert c.execute("SELECT incomplete_data FROM proposals WHERE as_of_date='2026-11-27'").fetchone()[0] == 1
+
+
+def test_spy_outage_also_skips_mark_to_market(env):
+    def no_spy(tickers, start, end):
+        rows, _ = fake_prices(tickers, start, end)
+        return [r for r in rows if r["ticker"] != "SPY"], ["SPY"]
+
+    assert env.run(MIDNIGHT_WED, prices=no_spy) == "ok"
+    c = env.conn()
+    assert c.execute("SELECT COUNT(*) FROM equity").fetchone()[0] == 0
+    assert "Mark-to-market skipped: no prices for SPY on 2026-11-24." in c.execute("SELECT notes FROM runs").fetchone()[0]
+
+
+def test_backfill_starts_the_day_after_the_last_stored_price(env):
+    from datetime import date, timedelta
+
+    from tests.helpers import seed_prices
+    c = env.conn()
+    last = date(2026, 11, 24) - timedelta(days=20)  # Nov 4
+    seed_prices(c, "AAA", {last: (100.0, 101.0)})
+    seed_prices(c, "SPY", {date(2026, 11, 20): (400.0, 401.0)})
+    c.close()
+    asked = []
+
+    def recording(tickers, start, end):
+        asked.append((tuple(tickers), start))
+        return fake_prices(tickers, start, end)
+
+    assert env.run(MIDNIGHT_WED, prices=recording) == "ok"
+    starts = {t: s for ts, s in asked for t in ts}
+    assert starts["AAA"] == last + timedelta(days=1)
+    assert starts["SPY"] == date(2026, 11, 14)  # recent tickers keep the 10-day overlap
+
+
+def test_trade_without_evidence_is_dropped_not_failed(env):
+    def no_evidence(t, data, port, past, missing):
+        hold = analyst.TickerAnalysis(summary="Kept summary.", action="hold", size_pct=0, thesis="t", evidence=[],
+                                      risks=[], confidence="low", invalidation="i")
+        raise analyst.NoEvidenceError("no evidence", hold)
+
+    assert env.run(MIDNIGHT_WED, analyze=no_evidence) == "ok"
+    c = env.conn()
+    assert c.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 0
+    row = c.execute("SELECT status, error FROM run_tickers").fetchone()
+    assert (row["status"], row["error"]) == ("ok", "Proposal dropped: no cited evidence.")
+    assert "Kept summary." in c.execute("SELECT summary_json FROM summaries").fetchone()[0]
+
+
+def test_analyze_is_told_how_many_citable_sources_exist(env):
+    ports = []
+
+    def spy_port(t, data, port, past, missing):
+        ports.append(port)
+        return good_analysis(t, data, port, past, missing)
+
+    deps = env.deps(analyze=spy_port)
+    deps.gather = lambda t, day, fs, ns, closes: TickerData(data={"ticker": t}, urls=set(), missing=[])
+    nightly.run(now=MIDNIGHT_WED, db_path=env.db_path, raw_dir=env.raw, lock_path=env.lock, deps=deps)
+    assert ports[-1]["citable_sources"] == 0
+
+
+def test_late_flag_is_computed_per_ticker_at_proposal_time(env, monkeypatch):
+    from datetime import timedelta
+    c = env.conn()
+    db.add_ticker(c, "BBB", MIDNIGHT_WED)
+    c.close()
+    offset = [timedelta(0)]
+    real = nightly.clock.utcnow
+    start = real()
+    monkeypatch.setattr(nightly.clock, "utcnow", lambda: start + offset[0])
+
+    def slow(t, *a):
+        if t == "BBB":
+            offset[0] = timedelta(hours=10)  # BBB's analysis finishes after the 9:30am open
+        return good_analysis(t, *a)
+
+    assert env.run(MIDNIGHT_WED, analyze=slow) == "ok"
+    rows = env.conn().execute("SELECT ticker, late FROM proposals ORDER BY ticker").fetchall()
+    assert [(r["ticker"], r["late"]) for r in rows] == [("AAA", 0), ("BBB", 1)]
+
+
+def test_failed_notification_mentions_retry_only_for_nightly(env):
+    def limit(*a, **k):
+        raise analyst.ClaudeError("Usage limit reached")
+
+    assert env.run(MIDNIGHT_WED, analyze=limit) == "failed"
+    assert env.messages[-1] == "Run failed: no tickers were analyzed. A retry runs at 10am."
+    assert env.run(TEN_AM_WED, analyze=limit) == "failed"
+    assert env.messages[-1] == "Run failed: no tickers were analyzed. Check the Run log."

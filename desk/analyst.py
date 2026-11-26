@@ -16,6 +16,10 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 from desk import config
 
 
+class TradeShapeError(ValueError):
+    """A buy/sell without a size or without cited evidence."""
+
+
 class Evidence(BaseModel):
     url: str
     claim: str
@@ -37,9 +41,9 @@ class TickerAnalysis(BaseModel):
             self.size_pct = 0.0
         else:
             if self.size_pct <= 0:
-                raise ValueError("buy/sell needs size_pct > 0")
+                raise TradeShapeError("buy/sell needs size_pct > 0")
             if not self.evidence:
-                raise ValueError("buy/sell needs at least one evidence item")
+                raise TradeShapeError("buy/sell needs at least one evidence item")
         return self
 
 
@@ -49,6 +53,17 @@ class ClaudeError(RuntimeError):
 
 class AnalysisError(RuntimeError):
     """Claude answered, but not with a valid analysis."""
+
+
+class NoEvidenceError(AnalysisError):
+    """Claude proposed a trade twice without cited evidence (or with size 0).
+
+    `analysis` is the same answer coerced to a hold, so its summary can still be kept. It is never a proposal.
+    """
+
+    def __init__(self, message: str, analysis: "TickerAnalysis | None" = None):
+        super().__init__(message)
+        self.analysis = analysis
 
 
 Runner = Callable[[str, "dict | None"], str]
@@ -67,7 +82,7 @@ Rules:
 - invalidation is a concrete, observable event that would prove the thesis wrong.
 - If missing_data is not empty, say so in the summary and lower your confidence.
 - summary: 2-3 plain-English sentences on what changed since previous_summaries.
-
+$sources_rule
 Return only JSON that matches the provided schema.
 
 <data>
@@ -130,7 +145,16 @@ def parse_cli_output(stdout: str, structured: bool):
 def build_prompt(ticker: str, data: dict, portfolio: dict, past_summaries: list[str], missing: list[str]) -> str:
     payload = {"ticker": ticker, "portfolio": portfolio, "previous_summaries": past_summaries,
                "missing_data": missing, "market_data": data}
-    return PROMPT.substitute(max_pct=config.MAX_POSITION_PCT, data=_dumps(payload))
+    sources_rule = ("- No citable sources were fetched tonight, so there is nothing to cite: "
+                    'action must be "hold" with size_pct 0.\n' if portfolio.get("citable_sources") == 0 else "")
+    return PROMPT.substitute(max_pct=config.MAX_POSITION_PCT, sources_rule=sources_rule, data=_dumps(payload))
+
+
+def _trade_shape_only(e: Exception) -> bool:
+    if not isinstance(e, ValidationError):
+        return False
+    errs = e.errors()
+    return bool(errs) and all(isinstance((err.get("ctx") or {}).get("error"), TradeShapeError) for err in errs)
 
 
 def analyze_ticker(ticker: str, data: dict, portfolio: dict, past_summaries: list[str], missing: list[str],
@@ -138,11 +162,20 @@ def analyze_ticker(ticker: str, data: dict, portfolio: dict, past_summaries: lis
     prompt = build_prompt(ticker, data, portfolio, past_summaries, missing)
     schema = TickerAnalysis.model_json_schema()
     last: Exception | None = None
+    payload = None
     for _ in range(2):
         try:
-            return TickerAnalysis.model_validate(parse_cli_output(runner(prompt, schema), structured=True))
+            payload = parse_cli_output(runner(prompt, schema), structured=True)
+            return TickerAnalysis.model_validate(payload)
         except (ValidationError, json.JSONDecodeError, TypeError) as e:
             last = e
+    if _trade_shape_only(last):
+        # Everything else in the answer was valid; only the trade lacked a size or evidence. Keep it as a hold.
+        try:
+            hold = TickerAnalysis.model_validate(dict(payload, action="hold", size_pct=0.0))
+        except (ValidationError, TypeError):
+            hold = None
+        raise NoEvidenceError("Trade proposed without cited evidence after 2 tries", hold)
     raise AnalysisError(f"No valid analysis after 2 tries ({type(last).__name__})")
 
 
