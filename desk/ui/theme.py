@@ -19,12 +19,8 @@ TOKENS = {
 SERIF = '"Source Serif 4", ui-serif, "New York", Georgia, serif'
 SANS = '"Inter", -apple-system, BlinkMacSystemFont, system-ui, "Helvetica Neue", sans-serif'
 
+# The fonts are not bundled: each stack uses Source Serif 4 / Inter if installed, else the system fallbacks.
 _CSS = Template("""
-@font-face { font-family: "Source Serif 4"; src: url("app/static/fonts/SourceSerif4-Variable.ttf") format("truetype");
-  font-weight: 200 900; font-display: swap; }
-@font-face { font-family: "Inter"; src: url("app/static/fonts/Inter-Variable.ttf") format("truetype");
-  font-weight: 100 900; font-display: swap; }
-
 html, body, .stApp, .stMarkdown, p, li, input, textarea, button, label { font-family: $sans; }
 .stApp { background: $bg; color: $ink; }
 .block-container, [data-testid="stMainBlockContainer"] { max-width: 960px; padding: 2rem 2rem 4rem; }

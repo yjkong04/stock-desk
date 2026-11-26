@@ -69,3 +69,9 @@ def test_filter_range_and_charts_build():
     assert charts.equity_chart(df).to_dict()
     assert charts.price_chart(df.rename(columns={"portfolio_value": "close"})).to_dict()
     assert charts.sparkline(pd.DataFrame({"date": ["2026-01-01", "2026-01-02"], "close": [1, 2]}), up=True).to_dict()
+
+
+def test_css_has_no_font_face_rules_for_unbundled_fonts():
+    css = theme.css()
+    assert "@font-face" not in css and "app/static/fonts" not in css
+    assert theme.SERIF in css and theme.SANS in css
