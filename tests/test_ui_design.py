@@ -75,3 +75,30 @@ def test_css_has_no_font_face_rules_for_unbundled_fonts():
     css = theme.css()
     assert "@font-face" not in css and "app/static/fonts" not in css
     assert theme.SERIF in css and theme.SANS in css
+
+
+def _spark_df():
+    return pd.DataFrame({"date": [f"2026-10-{i + 1:02d}" for i in range(30)],
+                         "close": [340 + (i % 8) * 2.0 + i * 0.3 for i in range(30)]})
+
+
+def test_sparkline_spec_shows_shape():
+    df = _spark_df()
+    assert df["close"].max() > df["close"].min()
+    spec = charts.sparkline(df, up=True).to_dict()
+    y = spec["encoding"]["y"]
+    assert y["field"] == "close" and y["scale"]["zero"] is False and y["scale"]["nice"] is False
+    assert (spec["width"], spec["height"]) == (120, 32)
+    assert spec["autosize"]["type"] == "pad"
+    ds = next(iter(spec["datasets"].values()))
+    closes = [r["close"] for r in ds]
+    assert len(closes) == 30 and max(closes) > min(closes)
+
+
+def test_typography_rules_beat_streamlit_markdown_defaults():
+    css = theme.css()
+    for cls, size in (("sd-hero", "44px"), ("sd-card-title", "18px"), ("sd-label", "13px")):
+        rule = css[css.index(f'p.{cls} {{'):].split("}")[0]
+        assert size in rule and "!important" in rule
+        assert css.count(f'[data-testid="stMarkdownContainer"] p.{cls}') == 1
+    assert '[data-testid="stMarkdownContainer"] .sd-body { font-size: 15px !important' in css

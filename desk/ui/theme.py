@@ -36,21 +36,27 @@ h1 { font-size: 32px !important; }
 [class*="st-key-card-"] { background: $surface; border: 1px solid $hairline; border-radius: 16px;
   padding: 24px 28px; margin-bottom: 16px; }
 
-.sd-label { font-size: 13px; color: $ink_muted; margin: 0 0 4px; }
-.sd-hero { font-family: $serif; font-size: 44px; line-height: 1.1; margin: 0; color: $ink;
-  font-variant-numeric: tabular-nums; }
-.sd-sub { font-size: 14px; margin: 6px 0 0; color: $ink_muted; font-variant-numeric: tabular-nums; }
-.sd-gain { color: $gain !important; }
-.sd-loss { color: $loss !important; }
-.sd-warn { color: $warn !important; }
-.sd-card-title { font-size: 18px; font-weight: 600; margin: 0 0 8px; color: $ink; }
-.sd-muted { color: $ink_muted; font-size: 14px; }
-.sd-body { font-size: 15px; line-height: 1.4; color: $ink; }
+/* Streamlit sets `.css-xxx p { font-size: inherit }` inside every markdown container (specificity 0,1,1), which beats a
+   bare `.sd-*` class and shrinks hero numbers to body size. Prefix with the container testid (0,2,0+) and use
+   !important on the typography properties so the scale in spec 4a always wins. */
+[data-testid="stMarkdownContainer"] p.sd-label { font-family: $sans !important; font-size: 13px !important;
+  line-height: 1.4 !important; margin: 0 0 4px !important; color: $ink_muted; }
+[data-testid="stMarkdownContainer"] p.sd-hero { font-family: $serif !important; font-size: 44px !important;
+  line-height: 1.1 !important; margin: 0 !important; color: $ink; font-variant-numeric: tabular-nums; }
+[data-testid="stMarkdownContainer"] p.sd-sub { font-family: $sans !important; font-size: 14px !important;
+  line-height: 1.4 !important; margin: 6px 0 0 !important; color: $ink_muted; font-variant-numeric: tabular-nums; }
+.sd-gain, [data-testid="stMarkdownContainer"] p.sd-gain { color: $gain !important; }
+.sd-loss, [data-testid="stMarkdownContainer"] p.sd-loss { color: $loss !important; }
+.sd-warn, [data-testid="stMarkdownContainer"] p.sd-warn { color: $warn !important; }
+[data-testid="stMarkdownContainer"] p.sd-card-title { font-family: $sans !important; font-size: 18px !important;
+  line-height: 1.3 !important; font-weight: 600; margin: 0 0 8px !important; color: $ink; }
+[data-testid="stMarkdownContainer"] .sd-muted { font-size: 14px !important; color: $ink_muted; }
+[data-testid="stMarkdownContainer"] .sd-body { font-size: 15px !important; line-height: 1.4 !important; color: $ink; }
 .sd-list { margin: 0 0 12px; padding-left: 18px; }
 .sd-list li { margin: 4px 0; }
 .sd-list a, .sd-body a { color: $ink; text-decoration: underline; text-decoration-color: $hairline;
   text-underline-offset: 3px; }
-.sd-status { font-size: 15px; color: $ink; margin: 0 0 20px; }
+[data-testid="stMarkdownContainer"] p.sd-status { font-size: 15px !important; color: $ink; margin: 0 0 20px !important; }
 .sd-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
 .sd-dot-gain { background: $gain; }
 .sd-dot-warn { background: $warn; }

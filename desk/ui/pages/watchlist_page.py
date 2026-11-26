@@ -113,7 +113,7 @@ def render(conn, now: datetime) -> None:
             c1.markdown(f'<p class="sd-card-title">{esc(t)}</p><p class="sd-muted">{esc(last)}</p>',
                         unsafe_allow_html=True)
             if len(closes) >= 2:
-                c2.altair_chart(charts.sparkline(pd.DataFrame(closes), up=(change or 0) >= 0))
+                c2.altair_chart(charts.sparkline(pd.DataFrame(closes), up=(change or 0) >= 0), width="content")
             if change is not None:
                 c3.markdown(f'<p class="sd-num sd-{"gain" if change >= 0 else "loss"}">{fmt_pct(change)} '
                             f'<span class="sd-muted">30 sessions</span></p>', unsafe_allow_html=True)

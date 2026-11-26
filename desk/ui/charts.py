@@ -59,9 +59,16 @@ def price_chart(df: pd.DataFrame):
     return _style(chart)
 
 
+SPARK_W, SPARK_H = 120, 32
+
+
 def sparkline(df: pd.DataFrame, up: bool):
+    """Fixed-size 120x32 line. Streamlit's default autosize is `fit` (padding included) and width="stretch", which
+    squeezed a 24px-tall chart to ~14px of plot area inside a stretched strip. Use `pad` with content-sized axes
+    so width/height describe the plot area itself, and a non-nice, non-zero y domain so the line fills it."""
     d = df.assign(date=pd.to_datetime(df["date"]))
     return alt.Chart(d).mark_line(strokeWidth=1.5, color=TOKENS["gain" if up else "loss"]).encode(
         x=alt.X("date:T", axis=None),
-        y=alt.Y("close:Q", axis=None, scale=alt.Scale(zero=False)),
-    ).properties(width=60, height=24).configure_view(strokeWidth=0)
+        y=alt.Y("close:Q", axis=None, scale=alt.Scale(zero=False, nice=False)),
+    ).properties(width=SPARK_W, height=SPARK_H, padding=2,
+                 autosize=alt.AutoSizeParams(type="pad", contains="content")).configure_view(strokeWidth=0)
