@@ -49,3 +49,21 @@ def test_seeded_app_escapes_html_and_approves(tmp_path, monkeypatch):
     check = db.connect(config.DB_PATH)
     assert check.execute("SELECT status FROM proposals WHERE id=?", (pid,)).fetchone()[0] == "approved"
     check.close()
+
+
+def test_holdings_tab_renders_synthetic_export_without_account_number(tmp_path, monkeypatch):
+    import shutil
+
+    fid = tmp_path / "fidelity"
+    fid.mkdir()
+    shutil.copy(Path(__file__).parent / "fixtures" / "fidelity_synthetic.csv", fid / "export.csv")
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(config, "FIDELITY_DIR", fid)
+    monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    assert not at.exception
+    texts = [m.value for m in at.markdown]
+    assert any("BBBBX" in t for t in texts)
+    assert not any("X00000000" in t for t in texts)
+    assert not any("X00000000" in str(df.value.to_dict()) for df in at.dataframe)
