@@ -7,7 +7,7 @@ Nothing is hosted and nothing touches a real brokerage account.
 ## Setup
 1. `uv sync`
 2. `cp .env.example .env` and fill in the three values.
-3. `uv run streamlit run app.py`, then add tickers on the Watchlist tab.
+3. `./run-dashboard.sh` (it binds to 127.0.0.1 only), then add tickers on the Watchlist tab.
 4. Dry run: `uv run python nightly.py`
 5. Schedule: `uv run python scripts/install_launchd.py` and follow what it prints.
 

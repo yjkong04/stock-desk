@@ -81,3 +81,25 @@ def test_holdings_tab_unreadable_export_shows_friendly_message(tmp_path, monkeyp
     assert not at.exception
     assert any("Couldn&#x27;t read the Fidelity export" in m.value or "Couldn't read the Fidelity export" in m.value
                for m in at.markdown)
+
+
+def test_app_refuses_to_run_on_a_non_local_address(tmp_path, monkeypatch):
+    import streamlit as st
+
+    real = st.get_option
+    monkeypatch.setattr(st, "get_option", lambda key: "0.0.0.0" if key == "server.address" else real(key))
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    assert not at.exception
+    assert any("only runs on this Mac" in e.value for e in at.error)
+    assert len(at.tabs) == 0
+    assert not (tmp_path / "desk.db").exists()
+
+
+def test_is_local_address():
+    from desk.ui.guard import is_local_address
+
+    assert is_local_address("127.0.0.1") and is_local_address("localhost")
+    assert not is_local_address("0.0.0.0")
+    assert not is_local_address(None)
+    assert not is_local_address("")

@@ -1,11 +1,14 @@
-"""stock-desk dashboard. Run with: uv run streamlit run app.py"""
+"""stock-desk dashboard. Run with: ./run-dashboard.sh"""
 import streamlit as st
 
 from desk import clock, config, db
-from desk.ui import theme
+from desk.ui import guard, theme
 from desk.ui.pages import brief, portfolio_page, proposals_page, runlog_page, scorecard_page, watchlist_page
 
 st.set_page_config(page_title="stock-desk", layout="centered")
+if not guard.is_local_address(st.get_option("server.address")):
+    st.error("stock-desk only runs on this Mac. Start it with: ./run-dashboard.sh")
+    st.stop()
 theme.inject()
 
 
