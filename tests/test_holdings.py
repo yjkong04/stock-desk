@@ -42,3 +42,48 @@ def test_latest_csv_and_bad_file(tmp_path):
     assert holdings.latest_csv(tmp_path) == bad
     with pytest.raises(holdings.HoldingsError):
         holdings.load(bad)
+
+
+def test_expense_ratio_bad_cells_skipped(tmp_path):
+    er = tmp_path / "er.csv"
+    er.write_text("ticker,expense_ratio_pct\nBBBBX,1.10\nCCCCX,n/a\nDDDDX,1.2%\nEEEEX,nan\n")
+    assert holdings.load_expense_ratios(er) == {"BBBBX": 1.10, "DDDDX": 1.2}
+
+
+def test_load_unreadable_file_is_friendly(tmp_path):
+    bad = tmp_path / "bad.csv"
+    bad.write_bytes(b"\xff\xfe\x00bad")
+    with pytest.raises(holdings.HoldingsError) as e:
+        holdings.load(bad)
+    assert "bad" not in str(e.value).replace("Couldn't", "")
+
+
+def test_merge_by_symbol_and_skip_pending(tmp_path):
+    f = tmp_path / "multi.csv"
+    f.write_text(
+        "Account number,Symbol,Description,Current value\n"
+        "X00000000,AAAA,ALPHA CORP COM,$3000.00\n"
+        "X11111111,AAAA,ALPHA CORP COM,$1000.00\n"
+        "X00000000,Pending activity,,$250.00\n"
+        "X00000000,SOME THING,odd,$10.00\n"
+        "X00000000,NEGG,NEG CORP,-$50.00\n"
+        "X00000000,ZEROO,ZERO CORP,$0.00\n"
+    )
+    h = holdings.load(f)
+    assert [(p.symbol, p.value) for p in h.positions] == [("AAAA", 4000.0)]
+    assert "X1111" not in repr(h)
+
+
+def test_latest_csv_skips_vanished_file(tmp_path, monkeypatch):
+    good = tmp_path / "a.csv"
+    good.write_text("x")
+    (tmp_path / "b.csv").write_text("x")
+    real_stat = Path.stat
+
+    def flaky(self, *a, **k):
+        if self.name == "b.csv":
+            raise FileNotFoundError
+        return real_stat(self, *a, **k)
+
+    monkeypatch.setattr(Path, "stat", flaky)
+    assert holdings.latest_csv(tmp_path) == good

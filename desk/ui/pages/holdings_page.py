@@ -24,6 +24,9 @@ def render() -> None:
         return
 
     total = h.total
+    if total <= 0:
+        show('<p class="sd-muted">The export has no positions with a positive value.</p>')
+        return
     c1, c2, c3 = st.columns(3)
     with c1, card("h-total"):
         show(stat("Total", fmt_money(total, cents=False), f"From {h.source_name}"))

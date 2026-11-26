@@ -67,3 +67,17 @@ def test_holdings_tab_renders_synthetic_export_without_account_number(tmp_path, 
     assert any("BBBBX" in t for t in texts)
     assert not any("X00000000" in t for t in texts)
     assert not any("X00000000" in str(df.value.to_dict()) for df in at.dataframe)
+
+
+def test_holdings_tab_unreadable_export_shows_friendly_message(tmp_path, monkeypatch):
+    fid = tmp_path / "fidelity"
+    fid.mkdir()
+    (fid / "bad.csv").write_bytes(b"\xff\xfe\x00bad")
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(config, "FIDELITY_DIR", fid)
+    monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    assert not at.exception
+    assert any("Couldn&#x27;t read the Fidelity export" in m.value or "Couldn't read the Fidelity export" in m.value
+               for m in at.markdown)

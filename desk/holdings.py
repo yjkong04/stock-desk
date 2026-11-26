@@ -6,6 +6,7 @@ The account number column is never read into memory structures.
 from __future__ import annotations
 
 import csv
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -75,35 +76,70 @@ def latest_csv(folder: Path) -> Path | None:
     folder = Path(folder)
     if not folder.is_dir():
         return None
-    files = sorted(folder.glob("*.csv"), key=lambda p: p.stat().st_mtime, reverse=True)
-    return files[0] if files else None
+    stamped = []
+    for p in folder.glob("*.csv"):
+        try:
+            stamped.append((p.stat().st_mtime, p))
+        except OSError:
+            continue
+    return max(stamped, key=lambda t: t[0])[1] if stamped else None
+
+
+def _skip_symbol(symbol: str) -> bool:
+    return not symbol or " " in symbol or symbol.lower() == "pending activity"
 
 
 def load(path: Path) -> Holdings:
-    with Path(path).open(newline="", encoding="utf-8-sig") as f:
-        reader = csv.DictReader(f)
-        if not reader.fieldnames or not {"Symbol", "Current value"} <= set(reader.fieldnames):
-            raise HoldingsError("This doesn't look like a Fidelity positions export (no Symbol or Current value column).")
-        positions = []
-        for row in reader:
-            symbol = (row.get("Symbol") or "").strip()
-            value = parse_money(row.get("Current value"))
-            if not symbol or value is None:
-                continue
-            description = (row.get("Description") or "").strip()
-            positions.append(Position(symbol.rstrip("*"), description, value, classify(symbol, description)))
-    if not positions:
+    merged: dict[str, Position] = {}
+    try:
+        with Path(path).open(newline="", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            if not reader.fieldnames or not {"Symbol", "Current value"} <= set(reader.fieldnames):
+                raise HoldingsError("This doesn't look like a Fidelity positions export (no Symbol or Current value column).")
+            for row in reader:
+                symbol = (row.get("Symbol") or "").strip()
+                value = parse_money(row.get("Current value"))
+                if _skip_symbol(symbol) or value is None or value <= 0:
+                    continue
+                description = (row.get("Description") or "").strip()
+                key = symbol.rstrip("*")
+                if key in merged:
+                    old = merged[key]
+                    merged[key] = Position(key, old.description, old.value + value, old.kind)
+                else:
+                    merged[key] = Position(key, description, value, classify(symbol, description))
+    except HoldingsError:
+        raise
+    except (UnicodeDecodeError, csv.Error, OSError) as e:
+        raise HoldingsError(f"Couldn't read the Fidelity export ({type(e).__name__}).") from None
+    if not merged:
         raise HoldingsError("No positions found in the export.")
-    return Holdings(Path(path).name, tuple(positions))
+    return Holdings(Path(path).name, tuple(merged.values()))
+
+
+def _parse_ratio(text: str) -> float | None:
+    try:
+        v = float(text.strip().rstrip("%").strip())
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
 
 
 def load_expense_ratios(path: Path) -> dict[str, float]:
     path = Path(path)
     if not path.exists():
         return {}
-    with path.open(newline="") as f:
-        return {r["ticker"].strip().upper(): float(r["expense_ratio_pct"])
-                for r in csv.DictReader(f) if r.get("ticker") and r.get("expense_ratio_pct")}
+    out: dict[str, float] = {}
+    try:
+        with path.open(newline="", encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                ticker = (r.get("ticker") or "").strip().upper()
+                ratio = _parse_ratio(r.get("expense_ratio_pct") or "")
+                if ticker and ratio is not None:
+                    out[ticker] = ratio
+    except (UnicodeDecodeError, csv.Error, OSError):
+        return {}
+    return out
 
 
 def fee_flags(h: Holdings, ratios: dict[str, float], threshold_pct: float = 0.5) -> list[FeeFlag]:
