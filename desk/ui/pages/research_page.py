@@ -263,8 +263,17 @@ def render(conn, now: datetime) -> None:
     ticker = _resolve_ticker(conn)
     if ticker is None:
         return
-    overview = _overview_section(ticker)
-    _performance_section(ticker)
-    fundamentals = _fundamentals_section(ticker)
-    _valuation_section(ticker, fundamentals, overview.get("market_cap"))
+
+    top = st.columns(2)
+    with top[0]:
+        overview = _overview_section(ticker)
+    with top[1]:
+        _performance_section(ticker)
+
+    bottom = st.columns(2)
+    with bottom[0]:
+        fundamentals = _fundamentals_section(ticker)
+    with bottom[1]:
+        _valuation_section(ticker, fundamentals, overview.get("market_cap"))
+
     _notes_section(conn, ticker, now)
