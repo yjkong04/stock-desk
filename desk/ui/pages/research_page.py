@@ -151,20 +151,22 @@ def _performance_section(ticker: str) -> list[dict]:
 
         total_suffix = "" if used_adj else ", excludes dividends"
         rel_suffix = "" if rel_adj else " (price only)"
-        cols = st.columns(4)
+        row1 = st.columns(2)
         total_cls = "" if total is None else ("sd-gain" if total >= 0 else "sd-loss")
-        cols[0].markdown(f'<p class="sd-label">Total return ({len(rows)} sessions{total_suffix})</p>'
+        row1[0].markdown(f'<p class="sd-label">Total return ({len(rows)} sessions{total_suffix})</p>'
                          f'<p class="sd-body {total_cls}">'
                          f'{fmt_pct(total) if total is not None else "Not available"}</p>',
                          unsafe_allow_html=True)
-        cols[1].markdown(f'<p class="sd-label">Max drawdown</p>'
+        row1[1].markdown(f'<p class="sd-label">Max drawdown</p>'
                          f'<p class="sd-body sd-loss">{fmt_pct(drawdown)}</p>', unsafe_allow_html=True)
-        cols[2].markdown(f'<p class="sd-label">21-day annualized volatility</p>'
+
+        row2 = st.columns(2)
+        row2[0].markdown(f'<p class="sd-label">21-day annualized volatility</p>'
                          f'<p class="sd-body">{fmt_pct(vol) if vol is not None else "Not enough history"}</p>',
                          unsafe_allow_html=True)
         rel_text = fmt_pct(rel) if rel is not None else "Not available"
         rel_cls = "" if rel is None else ("sd-gain" if rel >= 0 else "sd-loss")
-        cols[3].markdown(f'<p class="sd-label">Relative return vs {esc(config.BENCHMARK)}{rel_suffix}</p>'
+        row2[1].markdown(f'<p class="sd-label">Relative return vs {esc(config.BENCHMARK)}{rel_suffix}</p>'
                          f'<p class="sd-body {rel_cls}">{esc(rel_text)}</p>',
                          unsafe_allow_html=True)
 
