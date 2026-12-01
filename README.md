@@ -158,9 +158,38 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | Turn the schedule off (macOS) | `launchctl bootout gui/$(id -u)/com.stockdesk.nightly && rm ~/Library/LaunchAgents/com.stockdesk.nightly.plist` |
 | Run tests | `uv run pytest -q` |
 
+## Agentic development workflow
+
+Development on the research/prediction dashboard (the part of this project built on top of
+`CLAUDE.md`'s Phase 1+ roadmap) uses a small set of specialized Claude Code subagents instead of
+one general-purpose session doing everything:
+
+| Agent | Scope |
+|---|---|
+| `data-engineer` | Price/fundamentals data retrieval, caching, provider integration |
+| `financial-analyst` | Financial ratios, company comparison, fundamental scoring |
+| `quant-researcher` | Feature engineering, forecasting models, validation, backtesting |
+| `frontend-engineer` | Streamlit pages, charts, dashboard UX |
+| `qa-reviewer` | Independent review before anything is integrated — read-only, no edits |
+
+Definitions live in `.claude/agents/*.md`; each one states its mission, the project context it
+should read first, its responsibilities, what it's *not* allowed to touch, its testing bar, and
+the exact shape of the report it hands back.
+
+The human (or the orchestrating Claude Code session on their behalf) stays in charge of
+integration: reviewing each agent's output, running the test suite, resolving conflicts, writing
+commits, and keeping `docs/architecture.md`, `docs/data_sources.md`, and
+`docs/modeling_methodology.md` in sync with what was actually built. Subagents don't push to
+`main` directly or commit on their own — see `CLAUDE.md` §15 for the full rules (branching,
+Conventional Commits, when to ask before proceeding). `docs/PROJECT_STATUS.md` tracks what's
+done, in progress, and next. `docs/decisions/` records the reasoning behind decisions that would
+otherwise only live in a chat transcript.
+
 ## Known limitations (v1)
 
-- Prices are unadjusted. A stock split distorts that ticker's paper position and scorecard.
+- The paper-trading ledger and scorecard use unadjusted prices on purpose (to match what a real
+  fill would have paid), so a stock split still distorts that ticker's paper position and
+  scorecard. A separate `adj_close` column (dividend/split-adjusted) exists for research use.
 - Insider trades are listed as Form 4 filings (date and link), not parsed amounts.
 - Free news gives headlines and short summaries, not full articles.
 - The scheduled run needs your machine awake. Missed nights show as "Missed" on the Brief.
