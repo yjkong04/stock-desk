@@ -21,21 +21,36 @@ when code was merely written.
   `tests/test_prices.py::test_frame_to_rows_extracts_adjusted_close` — full suite passing
   (155/155) as of this commit.
 - [x] **Agentic development infrastructure** (this change): `.claude/agents/*.md` role
-  definitions, `docs/` structure, Git conventions. Not yet merged to `main` — see Git Activity
-  in the setup report.
+  definitions, `docs/` structure, Git conventions.
+- [x] **Ticker search**: `Edgar.search()` matches a free-text query against every SEC-registered
+  US filer's ticker and company name (exact ticker, then prefix, then substring). Wired into the
+  Watchlist page's add flow. Commit `8ab3156`. Known limitation: SEC-only, so ADRs/foreign
+  private issuers that don't file domestically won't show up (accepted for now).
+- [x] **Research page**: a standalone "Research" tab works for any US ticker, not just watchlist
+  holdings — company overview (live yfinance estimate, explicitly labeled as such), historical
+  performance (total/relative return using dividend-adjusted closes when available, max drawdown,
+  21-day volatility, 50D/200D moving averages, price chart vs the existing `desk/metrics.py`/
+  `desk/signals.py`), SEC-reported fundamentals, derived valuation/financial-health ratios
+  (`desk/valuation.py`, computed only when every required input is present — P/E, P/B, EV/EBITDA,
+  and P/FCF are explicitly flagged as not-yet-computable and why, not silently missing), and a
+  free-text qualitative notes field persisted per ticker. Commit `26bedc1`. Built by
+  data-engineer/financial-analyst/frontend-engineer subagents against interfaces fixed up front,
+  reviewed by qa-reviewer before commit.
 
 ## In progress
 
 - Nothing currently in progress.
 
-## Pending (Phase 1)
+## Pending (Phase 1 / early Phase 2)
 
-- [ ] Ticker search / lookup for arbitrary US-listed symbols (not just the watchlist).
-- [ ] A standalone "Research" dashboard page: price chart, total return, max drawdown, moving
-  averages, volatility, SPY comparison — reusing `desk/metrics.py`/`desk/signals.py`.
 - [ ] Decide whether/how a `PriceProvider` interface should be formalized (currently yfinance and
   Stooq are two free functions matched by the `fetch_prices(primary, fallback)` signature in
   `desk/fetch/prices.py` — functional, but not yet a named, documented contract).
+- [ ] A real `StockholdersEquity` XBRL tag in `desk/fetch/edgar.py::FACT_TAGS` would unlock a
+  non-approximate Price/Book ratio in `desk/valuation.py` (deliberately left out rather than
+  approximated — see `valuation.missing_ratio_reasons()`).
+- [ ] Shares-outstanding and/or EPS data (no current source) would unlock P/E and forward P/E.
+- [ ] Capex data (no current source) would unlock free-cash-flow-based ratios (P/FCF).
 
 ## Blocked
 
@@ -43,20 +58,30 @@ when code was merely written.
 
 ## Known issues / technical debt
 
-- `desk/fetch/edgar.py` fetches filings but does not parse reported financial figures into
-  structured numbers yet — needed before Phase 2 (fundamentals) can begin.
+- `desk/fetch/edgar.py` fetches filings and now parses latest-snapshot fundamentals into
+  structured numbers (`Edgar.fundamentals()`), but only the single latest value per tag — no
+  historical trend across multiple periods yet, which CLAUDE.md §3B asks for ("show historical
+  trends rather than relying exclusively on the latest financial snapshot").
+- `desk/fetch/company.py::overview` depends on `yfinance.Ticker().info`, which is documented as
+  unreliable/inconsistent across tickers (`docs/data_sources.md`) — every field degrades to
+  `None` rather than failing the page, but coverage quality in production hasn't been verified
+  against real tickers yet (tests use an injected fake loader, no live network calls were made
+  during development).
 - No ML model exists yet; `docs/modeling_methodology.md` documents the rules it must follow when
   one is built, but there is nothing to evaluate yet.
 
 ## Recent commits
 
+- `26bedc1` — `feat(ui): add Research page for any US-listed ticker`
+- `8ab3156` — `feat(data): search SEC-registered US tickers by name or symbol`
 - `8b68d17` — `feat(data): store adjusted close prices alongside trading prices`
 - `b957395` — `agentic developing and agent orchestration rules` (CLAUDE.md §15, by the user)
 - `202deec` — `feat: add quant price signals and confidence calibration scoring`
-- `28762ef` — `docs: add CLAUDE.md`
 
 ## Next recommended task
 
-Ticker search/lookup (first item under "Pending" above) — it's the smallest independent piece
-that unblocks the Research page, and it's a good one for hands-on learning: validating an
-arbitrary symbol and handling the "not found" case cleanly.
+Verify the Research page against real tickers in a browser (the agents that built it only ran
+`streamlit.testing.v1.AppTest`-based tests with injected fake data — nobody has visually checked
+layout, or confirmed `yfinance.Ticker().info` actually returns usable fields for a real ticker in
+this environment). After that, historical (not just latest-snapshot) fundamentals parsing in
+`desk/fetch/edgar.py` is the natural next step toward real Phase 2 fundamental analysis.
