@@ -16,8 +16,16 @@ complete" by default.
 - **Used for**: `desk/fetch/prices.py::fetch_yfinance` — both unadjusted (`open`/`close`, for the
   paper-trading ledger) and adjusted (`adj_close`, for research) prices come from the same call.
 - **Known limitation**: no SLA; reliability risk is the main reason a fallback exists (below).
-  Fundamentals/company-info coverage via `yfinance.Ticker().info` is inconsistent across tickers
-  and not yet relied on for anything in this codebase.
+  Fundamentals/company-info coverage via `yfinance.Ticker().info` is inconsistent across tickers:
+  some fields (sector, industry, market cap, business summary) are frequently missing or absent
+  for smaller/foreign-listed tickers, and the endpoint has no documented SLA either.
+- **Used for (company profile)**: `desk/fetch/company.py::overview` now calls
+  `yfinance.Ticker(ticker).info` on demand for the Research page (name, sector, industry,
+  exchange, market cap, business description), to support looking up any US ticker, not just
+  watchlist tickers. Any missing or unreadable field is returned as `None` -- never defaulted to
+  0, `""`, or a guess -- and the whole call is wrapped so a failure (bad ticker, scraping
+  breakage, network error) returns all-`None` fields instead of raising. The UI must treat `None`
+  as "not available" and must not render it as if it were a real zero/blank value.
 
 ### Stooq (fallback)
 

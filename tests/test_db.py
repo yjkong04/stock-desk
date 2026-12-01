@@ -24,6 +24,14 @@ def test_schema_creates_all_tables(conn):
     } <= names
 
 
+def test_research_notes_roundtrip(conn):
+    assert db.get_research_notes(conn, "AAA") == ""
+    db.save_research_notes(conn, "aaa", "Thesis v1", NOW)
+    assert db.get_research_notes(conn, "AAA") == "Thesis v1"
+    db.save_research_notes(conn, "AAA", "Thesis v2", NOW)
+    assert db.get_research_notes(conn, "AAA") == "Thesis v2"
+
+
 def test_settings_roundtrip(conn):
     assert db.get_setting(conn, "x") is None
     assert db.get_setting(conn, "x", "d") == "d"

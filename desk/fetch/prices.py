@@ -64,6 +64,23 @@ def fetch_stooq(ticker: str, start: date, end: date, session=requests) -> list[d
              "adj_close": None, "source": "stooq"} for _, r in df.iterrows()]
 
 
+def price_history(ticker: str, days: int = 400, *, primary=fetch_yfinance, fallback=fetch_stooq) -> list[dict]:
+    """On-demand price history for a single ticker, for the Research page (not the nightly batch).
+
+    Reuses fetch_prices's yfinance-then-Stooq fallback; never raises so a Streamlit page can
+    degrade gracefully (an empty list) instead of crashing on a bad ticker or provider outage.
+    """
+    end = date.today()
+    start = end - timedelta(days=days)
+    try:
+        rows, _failed = fetch_prices([ticker], start, end, primary=primary, fallback=fallback)
+    except Exception as e:
+        log.warning("price_history failed for %s (%s)", ticker, type(e).__name__)
+        return []
+    ticker_rows = [r for r in rows if r["ticker"] == ticker]
+    return sorted(ticker_rows, key=lambda r: r["date"])
+
+
 def fetch_prices(tickers: list[str], start: date, end: date, *, primary=fetch_yfinance,
                  fallback=fetch_stooq) -> tuple[list[dict], list[str]]:
     try:

@@ -82,6 +82,26 @@ def test_primary_crash_logs_exception_type_only(caplog):
     assert "yfinance broke" not in caplog.text
 
 
+def test_price_history_sorts_ascending_and_filters_ticker():
+    def primary(tickers, start, end):
+        return [
+            {"ticker": "AAA", "date": "2026-11-25", "open": 3.0, "close": 3.5, "adj_close": None, "source": "yfinance"},
+            {"ticker": "AAA", "date": "2026-11-23", "open": 1.0, "close": 1.5, "adj_close": None, "source": "yfinance"},
+            {"ticker": "BBB", "date": "2026-11-24", "open": 9.0, "close": 9.5, "adj_close": None, "source": "yfinance"},
+        ], []
+
+    rows = prices.price_history("AAA", days=10, primary=primary, fallback=lambda t, s, e: [])
+    assert [r["date"] for r in rows] == ["2026-11-23", "2026-11-25"]
+    assert all(r["ticker"] == "AAA" for r in rows)
+
+
+def test_price_history_never_raises_on_total_failure():
+    def primary(tickers, start, end):
+        raise RuntimeError("down")
+
+    assert prices.price_history("AAA", primary=primary, fallback=lambda t, s, e: (_ for _ in ()).throw(RuntimeError("down"))) == []
+
+
 def test_fallback_crash_logs_ticker_and_exception_type_only(caplog):
     def primary(tickers, start, end):
         return [], ["CCC"]

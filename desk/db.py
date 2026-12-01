@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS macro (
 CREATE TABLE IF NOT EXISTS digests (
   run_id INTEGER PRIMARY KEY REFERENCES runs(id), as_of_date TEXT NOT NULL, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS research_notes (
+  ticker TEXT PRIMARY KEY, notes TEXT NOT NULL, updated_at TEXT NOT NULL);
 """
 
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
@@ -91,6 +93,22 @@ def get_setting(conn, key: str, default: str | None = None) -> str | None:
 def set_setting(conn, key: str, value: str) -> None:
     conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+    conn.commit()
+
+
+# --- research notes --------------------------------------------------------
+def get_research_notes(conn, ticker: str) -> str:
+    row = conn.execute("SELECT notes FROM research_notes WHERE ticker=?",
+                       (ticker.strip().upper(),)).fetchone()
+    return "" if row is None else row["notes"]
+
+
+def save_research_notes(conn, ticker: str, notes: str, now: datetime) -> None:
+    conn.execute(
+        "INSERT INTO research_notes (ticker, notes, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(ticker) DO UPDATE SET notes=excluded.notes, updated_at=excluded.updated_at",
+        (ticker.strip().upper(), notes, clock.iso(now)),
+    )
     conn.commit()
 
 

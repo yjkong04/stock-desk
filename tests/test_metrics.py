@@ -13,3 +13,10 @@ def test_max_drawdown():
     assert metrics.max_drawdown([100, 120, 90, 130]) == pytest.approx(-0.25)
     assert metrics.max_drawdown([100, 101, 102]) == 0
     assert metrics.max_drawdown([]) == 0
+
+
+def test_moving_average():
+    assert metrics.moving_average([1, 2, 3, 4], 2) == [None, 1.5, 2.5, 3.5]
+    assert metrics.moving_average([1, 2], 3) == [None, None]
+    assert metrics.moving_average([], 3) == []
+    assert metrics.moving_average([5, 5, 5], 1) == [5.0, 5.0, 5.0]

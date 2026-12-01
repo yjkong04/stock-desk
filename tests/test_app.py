@@ -12,7 +12,7 @@ def test_app_renders_without_errors(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
     at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
     assert not at.exception
-    assert len(at.tabs) == 7
+    assert len(at.tabs) == 8
 
 
 def test_seeded_app_escapes_html_and_approves(tmp_path, monkeypatch):

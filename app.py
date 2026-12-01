@@ -3,7 +3,8 @@ import streamlit as st
 
 from desk import clock, config, db
 from desk.ui import guard, theme
-from desk.ui.pages import brief, portfolio_page, proposals_page, runlog_page, scorecard_page, watchlist_page
+from desk.ui.pages import (brief, portfolio_page, proposals_page, research_page, runlog_page, scorecard_page,
+                           watchlist_page)
 
 st.set_page_config(page_title="stock-desk", layout="centered")
 if not guard.is_local_address(st.get_option("server.address")):
@@ -23,7 +24,7 @@ pending = db.count_pending(conn)
 
 st.markdown("# stock-desk")
 tabs = st.tabs(["Brief", f"Proposals ({pending})" if pending else "Proposals", "Portfolio", "Scorecard",
-                "Watchlist", "Holdings", "Run log"])
+                "Watchlist", "Research", "Holdings", "Run log"])
 with tabs[0]:
     brief.render(conn, now)
 with tabs[1]:
@@ -35,8 +36,10 @@ with tabs[3]:
 with tabs[4]:
     watchlist_page.render(conn, now)
 with tabs[5]:
+    research_page.render(conn, now)
+with tabs[6]:
     # Imported here only: real holdings stay inside this tab and never touch the database.
     from desk.ui.pages import holdings_page
     holdings_page.render()
-with tabs[6]:
+with tabs[7]:
     runlog_page.render(conn, now)
