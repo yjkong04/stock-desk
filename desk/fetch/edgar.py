@@ -31,21 +31,44 @@ class Edgar:
             raise EdgarError("SEC_USER_AGENT is not set in .env")
         self.headers = {"User-Agent": user_agent}
         self.session = session
-        self._ciks: dict[str, int] | None = None
+        self._companies: list[dict] | None = None
 
     def _get_json(self, url: str):
         resp = self.session.get(url, headers=self.headers, timeout=30)
         resp.raise_for_status()
         return resp.json()
 
-    def cik(self, ticker: str) -> int:
-        if self._ciks is None:
+    def _load_companies(self) -> list[dict]:
+        if self._companies is None:
             data = self._get_json(TICKERS_URL)
-            self._ciks = {v["ticker"].upper(): int(v["cik_str"]) for v in data.values()}
-        try:
-            return self._ciks[ticker.upper()]
-        except KeyError:
-            raise EdgarError(f"{ticker} not found in the SEC ticker list (ETFs and foreign companies often aren't).")
+            self._companies = [{"ticker": v["ticker"].upper(), "name": v["title"], "cik": int(v["cik_str"])}
+                               for v in data.values()]
+        return self._companies
+
+    def cik(self, ticker: str) -> int:
+        t = ticker.upper()
+        for row in self._load_companies():
+            if row["ticker"] == t:
+                return row["cik"]
+        raise EdgarError(f"{ticker} not found in the SEC ticker list (ETFs and foreign companies often aren't).")
+
+    def search(self, query: str, limit: int = 10) -> list[dict]:
+        """Match a free-text query against tickers and company names from the SEC's company_tickers.json,
+        which covers every SEC-registered US filer. Exact ticker matches rank first, then ticker prefixes,
+        then substring matches on ticker or company name."""
+        q = query.strip().upper()
+        if not q:
+            return []
+        exact, starts, contains = [], [], []
+        for row in self._load_companies():
+            ticker, name = row["ticker"], row["name"].upper()
+            if ticker == q:
+                exact.append(row)
+            elif ticker.startswith(q):
+                starts.append(row)
+            elif q in ticker or q in name:
+                contains.append(row)
+        return [{"ticker": r["ticker"], "name": r["name"]} for r in (exact + starts + contains)[:limit]]
 
     def filings(self, ticker: str, since: date) -> tuple[list[dict], list[dict]]:
         cik = self.cik(ticker)

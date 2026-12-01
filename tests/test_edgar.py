@@ -85,3 +85,33 @@ def test_fundamentals_picks_newest_tag_not_first_listed():
 def test_unknown_ticker():
     with pytest.raises(edgar.EdgarError, match="not found"):
         edgar.Edgar("ua", session=_session()).cik("ZZZZ")
+
+
+def _search_session():
+    return FakeSession({
+        edgar.TICKERS_URL: FakeResponse(json_data={
+            "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+            "1": {"cik_str": 1652044, "ticker": "GOOGL", "title": "Alphabet Inc."},
+            "2": {"cik_str": 1018724, "ticker": "AMZN", "title": "AMAZON COM INC"},
+        }),
+    })
+
+
+def test_search_ranks_exact_ticker_match_first():
+    e = edgar.Edgar("ua", session=_search_session())
+    results = e.search("aapl")
+    assert results[0] == {"ticker": "AAPL", "name": "Apple Inc."}
+
+
+def test_search_matches_company_name_substring():
+    e = edgar.Edgar("ua", session=_search_session())
+    results = e.search("alphabet")
+    assert results == [{"ticker": "GOOGL", "name": "Alphabet Inc."}]
+
+
+def test_search_empty_query_returns_nothing():
+    assert edgar.Edgar("ua", session=_search_session()).search("   ") == []
+
+
+def test_search_no_match():
+    assert edgar.Edgar("ua", session=_search_session()).search("ZZZNOPE") == []

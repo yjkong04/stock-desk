@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from desk import clock, config, db, snapshot
+from desk.fetch.edgar import Edgar, EdgarError
 from desk.ui import charts
 from desk.ui.components import card, esc, esc_block, fmt_big_money, fmt_money, fmt_pct, link, show
 
@@ -42,6 +43,48 @@ def thirty_day_change(closes: list[dict]) -> float | None:
     return closes[-1]["close"] / closes[0]["close"] - 1
 
 
+@st.cache_resource(ttl=86400, show_spinner=False)
+def _edgar_client() -> Edgar | None:
+    try:
+        return Edgar(config.SEC_USER_AGENT)
+    except EdgarError:
+        return None
+
+
+def _search_results(client: Edgar | None, query: str) -> list[dict]:
+    if client is None:
+        return []
+    try:
+        return client.search(query, limit=8)
+    except Exception:
+        return []
+
+
+def _search_panel(conn) -> None:
+    query = st.text_input("Search by company name or ticker", placeholder="e.g. Apple or AAPL",
+                          key="watch-search")
+    if not query.strip():
+        return
+    client = _edgar_client()
+    if client is None:
+        show('<p class="sd-muted">Ticker search needs SEC_USER_AGENT set in .env.</p>')
+        return
+    matches = _search_results(client, query)
+    if not matches:
+        show('<p class="sd-muted">No US-listed companies matched that search.</p>')
+        return
+    for m in matches:
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.markdown(f'<p class="sd-body"><span class="sd-num">{esc(m["ticker"])}</span> '
+                    f'<span class="sd-muted">{esc(m["name"])}</span></p>', unsafe_allow_html=True)
+        if c2.button("Add to watchlist", key=f"add-{m['ticker']}"):
+            try:
+                db.add_ticker(conn, m["ticker"], clock.utcnow())
+                st.rerun()
+            except ValueError as e:
+                show(f'<p class="sd-muted">{esc(e)}</p>')
+
+
 def _add_form(conn) -> None:
     with card("watch-add"):
         with st.form("add-ticker", clear_on_submit=True, border=False):
@@ -54,6 +97,7 @@ def _add_form(conn) -> None:
                 except ValueError as e:
                     show(f'<p class="sd-muted">{esc(e)}</p>')
         show(f'<p class="sd-muted">Up to {config.MAX_WATCHLIST} tickers. New tickers are analyzed from the next nightly run.</p>')
+        _search_panel(conn)
 
 
 def _detail(conn, ticker: str, today) -> None:
