@@ -1,5 +1,6 @@
 from datetime import date
 
+import pandas as pd
 import pytest
 
 from desk import db, scorecard
@@ -44,3 +45,17 @@ def test_empty_frame_has_columns(conn):
     df = scorecard.outcome_frame(conn)
     assert df.empty and "excess" in df.columns
     assert scorecard.summarize(df, "1m")["calls"].sum() == 0
+    assert scorecard.calibration_score(df, "1m") is None
+
+
+def test_calibration_score_perfect_and_worst_case(conn):
+    make_proposal(conn, "AAA", "buy", confidence="high")     # beats SPY, high confidence -> well calibrated
+    make_proposal(conn, "BBB", "sell", confidence="high")    # also beats SPY (sell + price fell) -> same
+    scorecard.update_outcomes(conn, date(2026, 12, 2))
+    df = scorecard.outcome_frame(conn)
+    good = scorecard.calibration_score(df, "1w")
+    assert good == pytest.approx((1 - 0.9) ** 2)  # both calls realized the outcome their high confidence implied
+
+    bad = scorecard.calibration_score(
+        pd.DataFrame({"horizon": ["1w"], "confidence": ["high"], "excess": [-0.01]}), "1w")
+    assert bad == pytest.approx(0.9 ** 2)  # high confidence, but it lost to SPY

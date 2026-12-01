@@ -49,6 +49,20 @@ def outcome_frame(conn) -> pd.DataFrame:
     return df[_COLUMNS]
 
 
+_CONFIDENCE_AS_PROBABILITY = {"low": 0.33, "medium": 0.66, "high": 0.9}
+
+
+def calibration_score(df: pd.DataFrame, horizon: str) -> float | None:
+    """Brier score: treats stated confidence as an implied probability of beating SPY, and checks it
+    against what actually happened. 0 is perfect; 0.25 is what a coin flip scores; lower is better."""
+    d = df[df["horizon"] == horizon]
+    if d.empty:
+        return None
+    prob = d["confidence"].map(_CONFIDENCE_AS_PROBABILITY)
+    outcome = (d["excess"] > 0).astype(float)
+    return float(((prob - outcome) ** 2).mean())
+
+
 def summarize(df: pd.DataFrame, horizon: str) -> pd.DataFrame:
     d = df[df["horizon"] == horizon]
     groups = {

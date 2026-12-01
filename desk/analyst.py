@@ -81,6 +81,8 @@ Rules:
 - confidence is "high" only when several independent pieces of evidence agree.
 - invalidation is a concrete, observable event that would prove the thesis wrong.
 - If missing_data is not empty, say so in the summary and lower your confidence.
+- quant_signals and signal_alerts (if present) are computed from price history, not fetched text: they can
+  inform your view but are never citable evidence (evidence needs a URL that was actually fetched).
 - summary: 2-3 plain-English sentences on what changed since previous_summaries.
 $sources_rule
 Return only JSON that matches the provided schema.

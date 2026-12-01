@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from desk import analyst, clock, config, db, lock, portfolio, scorecard, snapshot
+from desk import analyst, clock, config, db, lock, portfolio, scorecard, signals, snapshot
 from desk import market_calendar as mc
 from desk import notify as notify_mod
 from desk.fetch import bundle, macro, news, prices
@@ -139,6 +139,14 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
                     td = deps.gather(t, day, since, since, db.recent_closes(conn, t, day, 30))
                     if t in no_price_today:
                         td.missing.append(f"prices (no data for {day.isoformat()})")
+                    sig = signals.compute_for_ticker(conn, t, day)
+                    if sig:
+                        td.data["quant_signals"] = sig
+                        flags = signals.anomaly_flags(sig)
+                        if flags:
+                            td.data["signal_alerts"] = flags
+                    else:
+                        td.missing.append("quant signals (not enough price history yet)")
                     snapshot.save(raw_dir, day, f"ticker_{t}", {"data": td.data, "missing": td.missing})
                     state = portfolio.state_at(conn, portfolio.held_prices(conn, day))
                     pv = state.portfolio_value

@@ -33,3 +33,10 @@ def render(conn, now: datetime) -> None:
     with card("score-table"):
         st.dataframe(table, hide_index=True, use_container_width=True)
         show('<p class="sd-muted">Small samples are noisy. Treat anything under about 20 calls as a hint, not a result.</p>')
+
+    brier = scorecard.calibration_score(df, h)
+    if brier is not None:
+        with card("score-calibration"):
+            show(f'<p class="sd-body">Calibration (Brier score): <b>{brier:.3f}</b> '
+                 '(0 = perfectly calibrated, 0.25 = no better than a coin flip). Treats "high/medium/low '
+                 'confidence" as an implied probability of beating SPY and checks it against what happened.</p>')
