@@ -50,6 +50,15 @@ def test_prices_upsert_and_lookup(conn):
     ]
 
 
+def test_prices_adj_close_defaults_to_none_and_round_trips(conn):
+    db.upsert_prices(conn, [{"ticker": "AAA", "date": "2026-11-23", "open": 10.0, "close": 11.0, "source": "test"}])
+    assert db.get_price(conn, "AAA", date(2026, 11, 23), "adj_close") is None
+
+    db.upsert_prices(conn, [{"ticker": "AAA", "date": "2026-11-23", "open": 10.0, "close": 11.0,
+                             "adj_close": 10.8, "source": "test"}])
+    assert db.get_price(conn, "AAA", date(2026, 11, 23), "adj_close") == 10.8
+
+
 def test_watchlist_add_validate_limit(conn):
     assert db.add_ticker(conn, " aapl ", NOW) == "AAPL"
     assert db.add_ticker(conn, "AAPL", NOW) == "AAPL"

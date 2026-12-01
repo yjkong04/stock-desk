@@ -31,9 +31,12 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
         if sub.empty:
             failed.append(t)
             continue
+        has_adj = "Adj Close" in sub.columns
         for idx, r in sub.iterrows():
+            adj = r["Adj Close"] if has_adj else None
             rows.append({"ticker": t, "date": pd.Timestamp(idx).date().isoformat(),
-                         "open": float(r["Open"]), "close": float(r["Close"]), "source": source})
+                         "open": float(r["Open"]), "close": float(r["Close"]),
+                         "adj_close": float(adj) if pd.notna(adj) else None, "source": source})
     return rows, failed
 
 
@@ -56,8 +59,9 @@ def fetch_stooq(ticker: str, start: date, end: date, session=requests) -> list[d
     if not {"Date", "Open", "Close"} <= set(df.columns) or df.empty:
         return []
     df = df.dropna(subset=["Open", "Close"])
+    # Stooq's CSV has no adjusted-close column; adj_close stays None for these rows.
     return [{"ticker": ticker, "date": str(r["Date"]), "open": float(r["Open"]), "close": float(r["Close"]),
-             "source": "stooq"} for _, r in df.iterrows()]
+             "adj_close": None, "source": "stooq"} for _, r in df.iterrows()]
 
 
 def fetch_prices(tickers: list[str], start: date, end: date, *, primary=fetch_yfinance,

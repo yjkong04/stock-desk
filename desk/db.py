@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS fills (
   shares REAL NOT NULL, price REAL NOT NULL, filled_on TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS prices (
   ticker TEXT NOT NULL, date TEXT NOT NULL, open REAL NOT NULL, close REAL NOT NULL,
-  source TEXT NOT NULL, PRIMARY KEY (ticker, date));
+  adj_close REAL, source TEXT NOT NULL, PRIMARY KEY (ticker, date));
 CREATE TABLE IF NOT EXISTS equity (
   date TEXT PRIMARY KEY, portfolio_value REAL NOT NULL, cash REAL NOT NULL, spy_value REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS outcomes (
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
-_PRICE_FIELDS = {"open", "close"}
+_PRICE_FIELDS = {"open", "close", "adj_close"}
 
 
 def connect(path, check_same_thread: bool = True) -> sqlite3.Connection:
@@ -69,7 +69,17 @@ def connect(path, check_same_thread: bool = True) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after a table already existed. CREATE TABLE IF NOT EXISTS (in SCHEMA)
+    only helps brand-new databases; existing ones need an explicit ALTER TABLE."""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(prices)")}
+    if "adj_close" not in cols:
+        conn.execute("ALTER TABLE prices ADD COLUMN adj_close REAL")
+        conn.commit()
 
 
 # --- settings -------------------------------------------------------------
@@ -117,9 +127,14 @@ def remove_ticker(conn, ticker: str) -> None:
 
 # --- prices ---------------------------------------------------------------
 def upsert_prices(conn, rows: list[dict]) -> None:
+    """`adj_close` is optional per row (callers that only care about trading prices, like the paper-trading
+    fetch path and most tests, can omit it entirely; it defaults to NULL)."""
+    rows = [{"adj_close": None, **r} for r in rows]
     conn.executemany(
-        "INSERT INTO prices (ticker, date, open, close, source) VALUES (:ticker, :date, :open, :close, :source) "
-        "ON CONFLICT(ticker, date) DO UPDATE SET open=excluded.open, close=excluded.close, source=excluded.source",
+        "INSERT INTO prices (ticker, date, open, close, adj_close, source) "
+        "VALUES (:ticker, :date, :open, :close, :adj_close, :source) "
+        "ON CONFLICT(ticker, date) DO UPDATE SET open=excluded.open, close=excluded.close, "
+        "adj_close=excluded.adj_close, source=excluded.source",
         rows,
     )
     conn.commit()
@@ -130,7 +145,7 @@ def get_price(conn, ticker: str, day: date, field: str) -> float | None:
         raise ValueError(f"unknown price field {field!r}")
     row = conn.execute(f"SELECT {field} FROM prices WHERE ticker=? AND date=?",
                        (ticker, day.isoformat())).fetchone()
-    return None if row is None else float(row[0])
+    return None if row is None or row[0] is None else float(row[0])
 
 
 def latest_close_on_or_before(conn, ticker: str, day: date) -> float | None:

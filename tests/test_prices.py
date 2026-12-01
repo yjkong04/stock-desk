@@ -17,17 +17,27 @@ def _multi_frame():
 def test_frame_to_rows_multiindex():
     rows, failed = prices.frame_to_rows(_multi_frame(), ["AAA", "BBB", "CCC"], "yfinance")
     assert rows == [
-        {"ticker": "AAA", "date": "2026-11-23", "open": 10.0, "close": 11.0, "source": "yfinance"},
-        {"ticker": "AAA", "date": "2026-11-24", "open": 12.0, "close": 13.0, "source": "yfinance"},
+        {"ticker": "AAA", "date": "2026-11-23", "open": 10.0, "close": 11.0, "adj_close": None, "source": "yfinance"},
+        {"ticker": "AAA", "date": "2026-11-24", "open": 12.0, "close": 13.0, "adj_close": None, "source": "yfinance"},
     ]
     assert failed == ["BBB", "CCC"]
+
+
+def test_frame_to_rows_extracts_adjusted_close():
+    idx = pd.to_datetime(["2026-11-23"])
+    df = pd.DataFrame([[10.0, 11.0, 10.5]], index=idx, columns=["Open", "Close", "Adj Close"])  # single ticker
+    rows, failed = prices.frame_to_rows(df, ["AAA"], "yfinance")
+    assert rows == [{"ticker": "AAA", "date": "2026-11-23", "open": 10.0, "close": 11.0,
+                     "adj_close": 10.5, "source": "yfinance"}]
+    assert failed == []
 
 
 def test_stooq_parses_csv():
     csv_text = "Date,Open,High,Low,Close,Volume\n2026-11-24,20,21,19,20.5,1000\n"
     session = FakeSession({prices.STOOQ_URL: FakeResponse(text=csv_text)})
     rows = prices.fetch_stooq("BBB", date(2026, 11, 20), date(2026, 11, 24), session=session)
-    assert rows == [{"ticker": "BBB", "date": "2026-11-24", "open": 20.0, "close": 20.5, "source": "stooq"}]
+    assert rows == [{"ticker": "BBB", "date": "2026-11-24", "open": 20.0, "close": 20.5,
+                     "adj_close": None, "source": "stooq"}]
     assert session.calls[0][1]["s"] == "bbb.us"
 
 
