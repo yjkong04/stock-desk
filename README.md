@@ -39,6 +39,30 @@ API keys.
   - Model names (`sonnet`, `opus`) are set in `desk/config.py`; change them there if you want
     different models or a cheaper ticker model.
 
+### Using Codex, Gemini, or another LLM instead
+
+There's no built-in flag for this — `analyst.py` is written specifically against the Claude
+Code CLI's headless output format (`--output-format json`, `--json-schema`, and the
+`is_error`/`subtype`/`structured_output` fields it returns). But the analysis and digest
+functions both take a `runner` argument (`Runner = Callable[[prompt, schema], str]`,
+see `desk/analyst.py`), so swapping backends is a matter of writing your own runner, not
+rearchitecting the pipeline:
+
+1. Write a function with the same shape as `run_claude()` in `desk/analyst.py` that shells
+   out to your CLI of choice (e.g. `codex exec`, `gemini`) and returns a JSON string shaped
+   like `TickerAnalysis` (see the `TickerAnalysis` / evidence / risks fields in that file) —
+   or, for the digest, any JSON string with a `result` key.
+2. Pass it in: `analyst.analyze_ticker(..., runner=your_runner)` and
+   `analyst.write_digest(..., runner=your_digest_runner)` in `nightly.py`, in place of the
+   defaults.
+3. Keep the same validation contract: a buy/sell needs a non-zero `size_pct` and at least
+   one `evidence` item with a real, fetched URL, or the run treats it as a hold. This is
+   what keeps the AI's claims checkable regardless of which model produced them.
+
+Different CLIs format structured output differently, so expect to write a small adapter
+rather than a one-line swap — `parse_cli_output()` in `desk/analyst.py` shows what Claude
+Code's wrapper looks like today and is the thing you'd replace.
+
 ## Quick start
 
 ### With [uv](https://docs.astral.sh/uv/) (recommended)
