@@ -1389,19 +1389,21 @@ The orchestrator is responsible for integration and merging.
 
 ### Commit Frequency
 
-Create a commit after each logically complete and tested implementation unit.
+Commit at the smallest unit that is independently correct and verifiable — not at the smallest unit that compiles, and not only once a whole feature or page is done.
 
-Examples:
-- Initial project setup.
-- Historical data provider integration.
-- Financial ratio calculations.
-- Baseline forecasting model.
-- Portfolio performance calculations.
-- Dashboard page implementation.
+A unit this small usually means several commits per feature, not one:
+- A single data provider function (e.g. one EDGAR endpoint wrapper) once it has a passing test.
+- A single financial ratio or metric calculation once verified against a known value.
+- A single validation/schema change.
+- A single UI section or component, wired to already-committed business logic.
+- A bug fix, isolated from any other change.
+- A refactor, isolated from any behavior change.
 
-Do not wait until an entire phase is complete before committing.
+Concretely: if you've been working for more than ~30 minutes or touched more than ~1 concern without committing, stop and check whether what you have is independently correct — if so, commit it now rather than folding it into the next piece of work.
 
-Do not create meaningless commits for every tiny edit.
+Do not wait until an entire phase, feature, or page is complete before committing.
+
+Do not create meaningless commits for every tiny edit (e.g. a typo fix mid-task, a formatting-only change) — "smallest independently correct unit" is the floor, not "every edit."
 
 Do not commit broken or unverified work as though it were complete.
 
