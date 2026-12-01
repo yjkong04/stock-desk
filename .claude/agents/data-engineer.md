@@ -2,7 +2,7 @@
 name: data-engineer
 description: Use for retrieving, validating, and caching historical price and fundamental data, and for integrating or evaluating financial data providers (yfinance, Stooq, SEC EDGAR, FRED, and future candidates like Tiingo). Use PROACTIVELY whenever a task touches desk/fetch/, desk/db.py's price/fundamentals schema, or data-provider reliability/rate limits.
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: inherit
+model: sonnet
 ---
 
 # Mission

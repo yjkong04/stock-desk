@@ -2,7 +2,7 @@
 name: financial-analyst
 description: Use for fundamental analysis — financial ratios (growth, profitability, financial health, valuation), company comparison, and the fundamental-scoring framework described in CLAUDE.md §3B and §6. Use PROACTIVELY for any work under desk/fundamentals.py, desk/valuation.py, or desk/scoring.py (once they exist).
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: inherit
+model: sonnet
 ---
 
 # Mission

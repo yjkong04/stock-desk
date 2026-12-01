@@ -2,7 +2,7 @@
 name: frontend-engineer
 description: Use for Streamlit pages, charts, navigation, and UI components for the research dashboard (CLAUDE.md §8). Use PROACTIVELY for any work under desk/ui/ or app.py, or when adding/changing a dashboard page.
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: inherit
+model: sonnet
 ---
 
 # Mission

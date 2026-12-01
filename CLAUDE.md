@@ -1123,6 +1123,12 @@ Use specialized agents when tasks are sufficiently independent.
 
 For small tasks, work directly rather than spawning unnecessary agents.
 
+### Model Assignment
+
+- The orchestrator (the main session coordinating and integrating work) runs on **Opus**.
+- Every specialized integration agent (`.claude/agents/*.md`: data-engineer, financial-analyst,
+  quant-researcher, frontend-engineer, qa-reviewer) runs on **Sonnet**.
+
 ## 15.2 Agent Roles
 
 Use the following specialized roles when appropriate.
@@ -1579,7 +1585,6 @@ Ask me before:
 - Changing database schemas in a way that risks existing data.
 - Adding external services with privacy or financial implications.
 - Making changes that materially alter the investment methodology.
-- Pushing to remote repositories or publishing deployments.
 - Performing destructive Git operations.
 
 Do not ask permission for routine, reversible development activities.
