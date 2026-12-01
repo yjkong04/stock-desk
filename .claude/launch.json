@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "stock-desk",
+      "runtimeExecutable": "./run-dashboard.sh",
+      "runtimeArgs": [],
+      "port": 8501
+    }
+  ]
+}
