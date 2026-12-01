@@ -7,15 +7,67 @@ simply holding SPY. Nothing is hosted and nothing touches a real brokerage accou
 The point is to learn, not to make money: does an AI stock picker, or your judgement
 on top of it, beat an index fund once costs are counted honestly?
 
+**This is not investment advice.** It's a personal experiment in whether an LLM-driven
+process can beat a boring index fund, run entirely on your own machine with your own
+API keys.
+
+## What it does
+
+- Picks a watchlist of tickers you choose (up to 25).
+- Every night: fetches prices, SEC filings, company news, and macro data; asks Claude
+  for one buy/sell/hold call per ticker, with cited evidence and a stated invalidation
+  condition; enforces hard rules in code (position caps, no shorting, no leverage, no
+  citing sources the job didn't actually fetch).
+- You review each proposal the next morning and approve or reject it — nothing trades
+  without a human in the loop.
+- Approved trades fill at the next market open in a local paper ledger, then get
+  scored against SPY over 1-week/1-month/3-month horizons.
+- A Streamlit dashboard (bound to `127.0.0.1` only) shows the daily brief, pending
+  proposals, portfolio, scorecard, watchlist, and run log.
+
+## Requirements
+
+- Python 3.12 or 3.13.
+- The [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) (`claude`), installed and logged in.
+  This project doesn't call the Anthropic API directly — `desk/analyst.py` shells out to
+  `claude -p` headlessly (no tools, JSON-only output) for both the per-ticker analysis and
+  the nightly digest. Without it, `nightly.py` will fail at the analysis step.
+  - Install: `npm install -g @anthropic-ai/claude-code` (or see the docs above for other options).
+  - Authenticate once with `claude login` (or set `ANTHROPIC_API_KEY` — either way the CLI needs to
+    be usable non-interactively, which `claude login` leaves it in).
+  - If the binary isn't named/located `claude` on your PATH, point `DESK_CLAUDE_BIN` at it.
+  - Model names (`sonnet`, `opus`) are set in `desk/config.py`; change them there if you want
+    different models or a cheaper ticker model.
+
 ## Quick start
 
+### With [uv](https://docs.astral.sh/uv/) (recommended)
+
 ```bash
-uv sync                                   # install (Python 3.13, uv)
+uv sync                                   # installs Python 3.13 and creates .venv automatically
 cp .env.example .env                      # then fill in the three values in .env
 ./run-dashboard.sh                        # open http://127.0.0.1:8501, add tickers on Watchlist
 uv run python nightly.py                  # one manual run
-uv run python scripts/install_launchd.py  # prints the commands to turn the schedule on
+uv run python scripts/install_launchd.py  # prints the commands to turn the schedule on (macOS)
 ```
+
+`uv sync` creates and manages `.venv` for you — there's nothing to set up by hand, and
+`uv run` always uses that environment regardless of what's active in your shell.
+
+### Without uv (plain venv + pip)
+
+```bash
+python3.13 -m venv .venv                  # 3.12 also works; match pyproject.toml's requires-python
+source .venv/bin/activate                 # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"                   # installs the project + pytest from pyproject.toml
+cp .env.example .env                      # then fill in the three values in .env
+streamlit run app.py                      # open http://127.0.0.1:8501, add tickers on Watchlist
+python nightly.py                         # one manual run
+python scripts/install_launchd.py         # prints the commands to turn the schedule on (macOS)
+```
+
+Remember to `source .venv/bin/activate` in every new terminal session before running these
+commands (or run them via `.venv/bin/python`, `.venv/bin/streamlit`, etc. without activating).
 
 Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.env.example` is committed.
 
@@ -35,31 +87,31 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
         │
         ├─► paper ledger: fill approved trades at the open → mark to market → score old calls vs SPY
         ├─► Claude (one call per ticker, no tools, JSON only)
-        ├─► hard rules in code: 20% position cap, no shorting, no leverage, cited sources must be real
+        ├─► hard rules in code: position cap, no shorting, no leverage, cited sources must be real
         ▼
    data/desk.db  ◄──── app.py (Streamlit, 127.0.0.1 only): reads everything, writes only your decisions
-                          └─ Holdings tab: reads your Fidelity CSV at view time; never stored or sent
+                          └─ Holdings tab: reads your brokerage CSV export at view time; never stored or sent
 ```
 
 - **The nightly job does the work but decides nothing.** Claude suggests trades. Code enforces the rules and rejects any proposal that cites a source the job didn't fetch. If one ticker fails, the others still run, and the 10am retry redoes only the failed tickers.
 - **SQLite is the single source of truth.** Positions and cash are derived from the fills, so they can't drift out of sync.
-- **Two privacy boundaries.** Claude never sees your real holdings, and the dashboard refuses to run on any address other than this Mac.
+- **Two privacy boundaries.** Claude never sees your real holdings, and the dashboard refuses to run on any address other than your own machine.
 
 | Piece | File(s) |
 |---|---|
 | Settings (models, limits, paths) | `desk/config.py` |
 | Data sources | `desk/fetch/` (prices, edgar, news, macro, bundle) |
-| AI step | `desk/analyst.py`, which uses Sonnet per ticker and Opus for the nightly digest |
+| AI step | `desk/analyst.py` — Sonnet per ticker, Opus for the nightly digest |
 | Rules, ledger, scorecard | `desk/rules.py`, `desk/portfolio.py`, `desk/scorecard.py` |
 | Nightly job / schedule | `nightly.py`, `scripts/install_launchd.py` |
 | Dashboard | `app.py`, `desk/ui/` |
-| Real holdings (private) | `desk/holdings.py`, `desk/ui/pages/holdings_page.py` |
+| Real holdings (optional, local only) | `desk/holdings.py`, `desk/ui/pages/holdings_page.py` |
 
 ## How to use it
 
 **Treat it as a 3-month experiment.**
 
-- **Every morning before 9:30am ET (about 2 minutes).** Read the Brief. Approve or reject each proposal and **always fill in the "Why?" note**, because those notes are the learning data. Approved trades fill at that morning's open. Undecided proposals expire after 2 trading days.
+- **Every morning before market open (about 2 minutes).** Read the Brief. Approve or reject each proposal and **always fill in the "Why?" note**, because those notes are the learning data. Approved trades fill at that morning's open. Undecided proposals expire after 2 trading days.
 - **Watchlist.** Keep 10–20 companies you genuinely want to understand, across different sectors. Avoid churning it; frequent changes make the scorecard hard to read.
 - **Weekly.** Check the Scorecard. Ignore any group with fewer than ~20 calls. The 1-month and 3-month horizons matter more than 1-week.
 - **After ~3 months, answer three questions:**
@@ -75,11 +127,11 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | What | How |
 |---|---|
 | Check last night's run | Run log tab, or `tail data/logs/nightly.log data/logs/nightly.err.log` |
-| Make sure the Mac is awake at midnight | Leave it on or asleep (not shut down), or run `sudo pmset repeat wakeorpoweron MTWRFSU 23:55:00` |
-| Refresh Holdings | Drop a new Fidelity positions export into the Finance folder |
+| Keep the schedule running (macOS) | Leave the machine on or asleep (not shut down), or run `sudo pmset repeat wakeorpoweron MTWRFSU 23:55:00` |
+| Refresh Holdings | Drop a new brokerage positions export (CSV) into the directory set by `DESK_FIDELITY_DIR` (default `~/Documents/Finance/fidelity`) |
 | Fund fees on Holdings | Add rows to `data/expense_ratios.csv` (`ticker,expense_ratio_pct`) |
 | Claude usage | Roughly one Sonnet call per ticker plus one Opus call per night; trim the watchlist if you hit limits |
-| Turn the schedule off | `launchctl bootout gui/$(id -u)/com.stockdesk.nightly && rm ~/Library/LaunchAgents/com.stockdesk.nightly.plist` |
+| Turn the schedule off (macOS) | `launchctl bootout gui/$(id -u)/com.stockdesk.nightly && rm ~/Library/LaunchAgents/com.stockdesk.nightly.plist` |
 | Run tests | `uv run pytest -q` |
 
 ## Known limitations (v1)
@@ -87,4 +139,5 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 - Prices are unadjusted. A stock split distorts that ticker's paper position and scorecard.
 - Insider trades are listed as Form 4 filings (date and link), not parsed amounts.
 - Free news gives headlines and short summaries, not full articles.
-- The scheduled run needs your Mac awake. Missed nights show as "Missed" on the Brief.
+- The scheduled run needs your machine awake. Missed nights show as "Missed" on the Brief.
+- The launchd scheduling scripts are macOS-only; on other platforms, run `nightly.py` on your own schedule (e.g. cron).
