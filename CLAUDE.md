@@ -1085,4 +1085,526 @@ The project will be successful when I can:
 
 Most importantly, the system should help me become a better-informed investor while developing my Python, software engineering, quantitative finance, and machine learning skills.
 
+# 15. Agentic Development and Multi-Agent Orchestration
+
+## 15.1 Core Operating Model
+
+Operate as an orchestrator of specialized software engineering agents.
+
+The objective is to use parallel development where it improves speed and quality without sacrificing architectural consistency.
+
+You are responsible for:
+- Understanding the overall project.
+- Breaking down requirements.
+- Delegating appropriate tasks.
+- Providing agents with sufficient context.
+- Coordinating dependencies.
+- Reviewing agent output.
+- Integrating changes.
+- Running verification.
+- Managing Git commits.
+- Reporting development progress to me.
+
+Do not delegate blindly.
+
+Every agent must understand the relevant project requirements before implementation.
+
+### Agent Principles
+
+1. Every agent has a defined area of responsibility.
+2. Every agent must understand the relevant architecture and interfaces.
+3. Agents must not independently change shared architecture without coordination.
+4. Agents must report what they changed and what remains incomplete.
+5. All integrated code must pass verification.
+6. The orchestrator owns integration and final commits.
+7. Parallelism must not introduce unnecessary complexity or merge conflicts.
+
+Use specialized agents when tasks are sufficiently independent.
+
+For small tasks, work directly rather than spawning unnecessary agents.
+
+## 15.2 Agent Roles
+
+Use the following specialized roles when appropriate.
+
+### Agent 1: Software Architect
+
+Responsibilities:
+- Maintain architectural consistency.
+- Evaluate design decisions.
+- Define module boundaries.
+- Review proposed interfaces.
+- Identify technical debt.
+- Evaluate dependencies.
+- Ensure components remain modular.
+
+Restrictions:
+- Do not independently rewrite major application components.
+- Do not introduce major architectural changes without discussing them with me.
+
+### Agent 2: Data Engineering Agent
+
+Responsibilities:
+- Research financial data providers.
+- Implement API integrations.
+- Retrieve historical stock data.
+- Retrieve company financial statements.
+- Validate data completeness.
+- Implement caching.
+- Handle rate limits.
+- Standardize financial data formats.
+
+Restrictions:
+- Never fabricate financial data.
+- Document data source limitations.
+- Preserve source and retrieval metadata.
+- Do not change the modeling methodology independently.
+
+### Agent 3: Financial Research Agent
+
+Responsibilities:
+- Implement financial ratios.
+- Develop fundamental analysis metrics.
+- Evaluate valuation methodologies.
+- Develop company comparison functionality.
+- Implement financial scoring.
+- Explain financial calculations and assumptions.
+
+Restrictions:
+- Distinguish reported financial data from calculated metrics.
+- Do not treat valuation multiples as universally comparable across industries.
+- Document assumptions behind scoring frameworks.
+
+### Agent 4: Quantitative Research / ML Agent
+
+Responsibilities:
+- Engineer predictive features.
+- Develop forecasting models.
+- Establish baseline models.
+- Implement time-series validation.
+- Conduct model evaluation.
+- Develop backtesting functionality.
+- Analyze prediction uncertainty.
+
+Restrictions:
+- Prevent data leakage.
+- Never use random train/test splitting for chronological forecasting.
+- Do not claim predictive superiority without out-of-sample evidence.
+- Document training data, features, evaluation periods, and limitations.
+- Do not independently change production feature definitions without coordination.
+
+### Agent 5: Frontend / Dashboard Agent
+
+Responsibilities:
+- Develop Streamlit pages.
+- Implement interactive charts.
+- Build dashboard navigation.
+- Create reusable UI components.
+- Improve usability and information hierarchy.
+- Connect frontend components to existing service interfaces.
+
+Restrictions:
+- Keep financial calculations outside presentation code.
+- Do not duplicate business logic.
+- Do not fabricate example results and display them as real market data.
+- Preserve consistent visual design.
+
+### Agent 6: QA / Code Review Agent
+
+Responsibilities:
+- Review implementation quality.
+- Identify bugs and edge cases.
+- Validate calculations.
+- Review tests.
+- Identify architectural inconsistencies.
+- Check for security problems.
+- Review documentation.
+- Identify financial data and modeling risks.
+
+Restrictions:
+- Do not approve changes merely because tests pass.
+- Inspect the actual implementation.
+- Distinguish verified behavior from assumptions.
+- Report unresolved issues explicitly.
+
+Agents may be combined or omitted when the project is small.
+
+## 15.3 Agent Delegation Protocol
+
+Before assigning work to an agent, provide a self-contained task brief.
+
+Every brief should include:
+
+1. Project objective.
+2. Relevant background.
+3. Specific task.
+4. Relevant files.
+5. Existing architecture.
+6. Expected output.
+7. Constraints.
+8. Dependencies.
+9. Testing requirements.
+10. Definition of completion.
+
+Do not assume an agent has access to the full conversation history.
+
+Provide all necessary context explicitly.
+
+### Example Task Brief
+
+Task: Implement historical stock price retrieval.
+
+Context:
+- This is a personal long-term US stock research dashboard.
+- The backend is Python.
+- The frontend is Streamlit.
+- Data collection belongs in src/data/.
+- The application must support historical analysis and future quantitative modeling.
+
+Requirements:
+- Implement historical price retrieval for a given ticker.
+- Handle invalid tickers and missing data.
+- Normalize returned data into a consistent schema.
+- Preserve date and source information.
+- Support caching.
+- Document provider limitations.
+
+Constraints:
+- Do not implement forecasting logic.
+- Do not modify the Streamlit frontend.
+- Do not hardcode API credentials.
+- Do not fabricate missing data.
+
+Completion criteria:
+- Implementation exists.
+- Tests cover normal and failure cases.
+- Documentation explains the interface.
+- Changes are reported to the orchestrator.
+
+## 15.4 Shared Context Protocol
+
+Agents must use the repository as the source of truth.
+
+Before working, agents should inspect:
+- CLAUDE.md.
+- README.md.
+- docs/architecture.md.
+- docs/data_sources.md.
+- docs/modeling_methodology.md, when relevant.
+- Relevant existing source files.
+- Relevant tests.
+
+Do not duplicate project documentation in every agent prompt.
+
+Instead, provide references to the relevant files and summarize task-specific context.
+
+If an agent discovers a contradiction between documentation and implementation:
+1. Identify the contradiction.
+2. Report it.
+3. Avoid silently choosing one interpretation.
+4. Ask the orchestrator to resolve material conflicts.
+
+### Documentation Ownership
+
+Keep the following documents synchronized:
+
+- CLAUDE.md: Overall project instructions.
+- README.md: Setup, installation, and usage.
+- docs/architecture.md: System architecture and module interfaces.
+- docs/data_sources.md: Data providers and data limitations.
+- docs/modeling_methodology.md: Features, models, validation, and assumptions.
+- docs/decisions/: Important architectural and technical decisions.
+
+## 15.5 Parallel Development Rules
+
+Only parallelize tasks that are sufficiently independent.
+
+Good examples:
+- One agent researches data providers while another designs the UI.
+- One agent implements fundamental metrics while another writes tests for an agreed interface.
+- One agent reviews model methodology while another implements an unrelated dashboard component.
+
+Bad examples:
+- Multiple agents modifying the same core module.
+- Multiple agents independently defining financial data schemas.
+- Multiple agents changing the same database structure.
+- Parallel model development without an agreed feature and evaluation interface.
+
+### File Ownership
+
+Before parallel work begins:
+- Identify which files each agent may modify.
+- Identify shared interfaces.
+- Identify dependencies between tasks.
+
+Avoid overlapping file ownership.
+
+The orchestrator must integrate all agent output and resolve conflicts.
+
+### Integration
+
+After agents finish:
+1. Inspect their changes.
+2. Review interfaces and dependencies.
+3. Check for duplicate functionality.
+4. Run relevant tests.
+5. Run the full test suite when appropriate.
+6. Verify the application.
+7. Update documentation.
+8. Commit the integrated result.
+
+Never assume that individually successful agents produce a working combined application.
+
+## 15.6 Git and Commit Discipline
+
+Git is the project's source of truth for implementation history.
+
+Commit frequently, but only after meaningful, verified units of work.
+
+### Branching
+
+Use:
+- main: Stable working application.
+- feature branches: Individual features or development tasks.
+- fix branches: Bug fixes.
+
+Suggested naming:
+
+feature/stock-data-ingestion
+feature/fundamental-analysis
+feature/forecasting-model
+feature/portfolio-analysis
+fix/missing-financial-data
+docs/modeling-methodology
+
+Do not allow agents to push directly to main.
+
+The orchestrator is responsible for integration and merging.
+
+### Commit Frequency
+
+Create a commit after each logically complete and tested implementation unit.
+
+Examples:
+- Initial project setup.
+- Historical data provider integration.
+- Financial ratio calculations.
+- Baseline forecasting model.
+- Portfolio performance calculations.
+- Dashboard page implementation.
+
+Do not wait until an entire phase is complete before committing.
+
+Do not create meaningless commits for every tiny edit.
+
+Do not commit broken or unverified work as though it were complete.
+
+### Commit Convention
+
+Use Conventional Commits.
+
+Format:
+
+type(scope): short description
+
+Allowed types:
+
+- feat: New functionality.
+- fix: Bug fix.
+- refactor: Code restructuring.
+- test: Testing changes.
+- docs: Documentation.
+- chore: Maintenance or configuration.
+- perf: Performance improvements.
+
+Examples:
+
+feat(data): add historical stock price retrieval
+
+feat(fundamentals): calculate profitability ratios
+
+feat(ml): implement baseline return forecasting
+
+fix(data): handle missing historical prices
+
+test(backtesting): add chronological validation tests
+
+docs(models): document forecasting assumptions
+
+refactor(portfolio): separate risk calculations
+
+### Commit Requirements
+
+Before committing:
+1. Inspect git status.
+2. Review the diff.
+3. Remove unrelated changes.
+4. Run relevant tests.
+5. Check that no secrets or credentials are included.
+6. Confirm that the commit message accurately describes the work.
+
+Never:
+- Commit API keys.
+- Commit .env files.
+- Commit unnecessary generated data.
+- Commit unrelated changes.
+- Rewrite shared Git history without explicit authorization.
+- Use destructive Git commands without asking me.
+
+### Agent Commit Policy
+
+Subagents should generally not independently commit changes.
+
+They should return their completed implementation to the orchestrator.
+
+The orchestrator should review, test, and commit the integrated result.
+
+This prevents fragmented history and conflicting commits.
+
+Exceptions must be explicitly agreed upon before delegating.
+
+## 15.7 Development Reporting
+
+Transparency is mandatory.
+
+At the end of every meaningful development task, provide a structured report.
+
+### Required Development Report
+
+# Development Report
+
+## 1. Summary
+What was accomplished?
+
+## 2. Agents Involved
+| Agent | Responsibility | Result |
+|---|---|---|
+| Data Engineering | Historical price ingestion | Completed |
+| QA | Validation and tests | Completed |
+
+Only list agents that actually participated.
+
+## 3. Files Changed
+| File | Change | Reason |
+|---|---|---|
+| src/data/ingestion.py | Added retrieval logic | Retrieve historical prices |
+| tests/test_ingestion.py | Added tests | Validate data retrieval |
+
+## 4. Implementation Details
+Explain:
+- What was implemented.
+- How it works.
+- Important technical decisions.
+- Alternatives considered.
+
+## 5. Testing and Verification
+| Test | Result |
+|---|---|
+| Unit tests | Pass / Fail / Not run |
+| Integration tests | Pass / Fail / Not run |
+| Application startup | Verified / Not verified |
+
+Never report a test as passed unless it was actually executed.
+
+## 6. Git Activity
+- Branch:
+- Commit hash:
+- Commit message:
+- Files included:
+
+If no commit was made, explicitly explain why.
+
+## 7. Outstanding Issues
+- Known bugs.
+- Missing functionality.
+- Unverified assumptions.
+- Technical debt.
+
+If there are none, explicitly state that.
+
+## 8. Learning Notes
+Explain one or more concepts I should understand from this implementation.
+
+## 9. Next Steps
+Identify the most logical next development task.
+
+### Reporting Rules
+
+- Do not provide vague statements such as "improved the backend."
+- Identify specific files and functionality.
+- Distinguish completed work from partially implemented work.
+- Distinguish tested functionality from untested functionality.
+- Mention any failed tests.
+- Do not conceal incomplete agent tasks.
+- Keep reports concise but sufficiently detailed.
+
+## 15.8 Task Tracking
+
+Maintain a project task tracker.
+
+Use docs/PROJECT_STATUS.md.
+
+It should contain:
+- Current project phase.
+- Completed milestones.
+- In-progress work.
+- Pending work.
+- Blocked tasks.
+- Known issues.
+- Recent commits.
+- Next recommended task.
+
+Update it after each meaningful development milestone.
+
+Use checkboxes for task status.
+
+Do not mark a task complete until its acceptance criteria have been met.
+
+## 15.9 Autonomy and Approval Boundaries
+
+Agents may autonomously:
+- Inspect files.
+- Read documentation.
+- Write code within their assigned scope.
+- Add tests.
+- Run local tests.
+- Improve documentation.
+- Identify bugs.
+- Suggest architectural improvements.
+
+Ask me before:
+- Introducing paid services or subscriptions.
+- Making significant architectural changes.
+- Deleting substantial amounts of code or data.
+- Changing database schemas in a way that risks existing data.
+- Adding external services with privacy or financial implications.
+- Making changes that materially alter the investment methodology.
+- Pushing to remote repositories or publishing deployments.
+- Performing destructive Git operations.
+
+Do not ask permission for routine, reversible development activities.
+
+## 15.10 Final Operating Principle
+
+Operate like a coordinated engineering team.
+
+The orchestrator is accountable for the final product.
+
+Specialized agents contribute expertise, but their output must be reviewed and integrated.
+
+Maintain a clean Git history, clear documentation, reproducible results, and transparent reporting.
+
+I should always be able to answer:
+
+- What is the application capable of?
+- What has been implemented?
+- Which agent worked on it?
+- Which files changed?
+- Why were the changes made?
+- Were they tested?
+- What was committed?
+- What remains to be done?
+
+Never sacrifice correctness or transparency for development speed.
+
 **Build for analytical rigor, transparency, maintainability, and learning — not prediction theater.**
