@@ -87,23 +87,34 @@ class Edgar:
         return regular, insider
 
     def fundamentals(self, ticker: str) -> dict[str, dict]:
+        """The single latest reported value per metric. A thin view over history() -- kept as its
+        own method since most callers (the nightly analyst bundle, the watchlist/research pages)
+        only need the latest snapshot, not the full series."""
+        return {name: periods[-1] for name, periods in self.history(ticker).items()}
+
+    def history(self, ticker: str) -> dict[str, list[dict]]:
+        """Every reported periodic value per metric, oldest to newest -- not just the latest.
+        One entry per distinct period_end; when multiple tags or filings report the same
+        period_end (a company switching XBRL tags over time, or a 10-Q reporting both a quarter
+        and a cumulative year-to-date value with the same end date), the same disambiguation as
+        the old single-value fundamentals() used applies per end date: prefer the shorter span
+        (quarter over year-to-date) and, if that ties, the most recently filed value."""
         facts = self._get_json(FACTS_URL.format(cik=self.cik(ticker))).get("facts", {}).get("us-gaap", {})
-        result: dict[str, dict] = {}
+        result: dict[str, list[dict]] = {}
         for name, tags in FACT_TAGS.items():
-            # Consider every tag in the list and keep the one with the newest fact; ties keep list order.
-            best = None
+            by_end: dict[str, tuple[str, dict]] = {}
             for tag in tags:
                 units = facts.get(tag, {}).get("units", {}).get("USD") or []
                 periodic = [u for u in units if u.get("form") in ("10-Q", "10-K") and "end" in u]
-                if not periodic:
-                    continue
-                latest = max(periodic, key=_fact_key)
-                if best is None or _fact_key(latest) > _fact_key(best[1]):
-                    best = (tag, latest)
-            if best is not None:
-                tag, latest = best
-                result[name] = {"value": latest["val"], "period_end": latest["end"], "form": latest["form"],
-                                "tag": tag, "start": latest.get("start")}
+                for u in periodic:
+                    end = u["end"]
+                    if end not in by_end or _fact_key(u) > _fact_key(by_end[end][1]):
+                        by_end[end] = (tag, u)
+            if by_end:
+                result[name] = [
+                    {"value": u["val"], "period_end": end, "form": u["form"], "tag": tag, "start": u.get("start")}
+                    for end, (tag, u) in sorted(by_end.items())
+                ]
         return result
 
 

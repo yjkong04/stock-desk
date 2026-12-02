@@ -87,6 +87,54 @@ def test_unknown_ticker():
         edgar.Edgar("ua", session=_session()).cik("ZZZZ")
 
 
+def test_history_returns_full_series_oldest_to_newest():
+    e = edgar.Edgar("ua", session=_session())
+    h = e.history("AAPL")
+    # The fixture's 2026-12-31 entry is form="8-K", excluded like fundamentals() always has --
+    # only 10-Q/10-K are periodic reports.
+    assert [p["period_end"] for p in h["revenue"]] == ["2026-06-30", "2026-09-30"]
+    assert [p["value"] for p in h["revenue"]] == [90, 95]
+    assert h["net_income"] == [{"value": 20, "period_end": "2026-09-30", "form": "10-Q",
+                                "tag": "NetIncomeLoss", "start": None}]
+    assert "cash" not in h
+
+
+def test_history_matches_fundamentals_latest_entry():
+    e = edgar.Edgar("ua", session=_session())
+    assert e.fundamentals("AAPL")["revenue"] == e.history("AAPL")["revenue"][-1]
+
+
+def test_history_dedupes_quarter_over_year_to_date_per_end_date():
+    rev = {"units": {"USD": [
+        {"val": 300, "start": "2026-01-01", "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"},
+        {"val": 100, "start": "2026-07-01", "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"},
+    ]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "RevenueFromContractWithCustomerExcludingAssessedTax": rev})).history("AAPL")
+    assert len(h["revenue"]) == 1
+    assert h["revenue"][0]["value"] == 100
+    assert h["revenue"][0]["start"] == "2026-07-01"
+
+
+def test_history_merges_across_tags_for_a_switched_metric():
+    old = {"units": {"USD": [{"val": 5, "end": "2018-12-31", "form": "10-K", "filed": "2019-02-01"}]}}
+    new = {"units": {"USD": [{"val": 95, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"}]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "Revenues": old, "RevenueFromContractWithCustomerExcludingAssessedTax": new})).history("AAPL")
+    assert [p["period_end"] for p in h["revenue"]] == ["2018-12-31", "2026-09-30"]
+    assert [p["tag"] for p in h["revenue"]] == ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+
+def test_history_prefers_newest_filed_when_both_tags_report_same_end_date():
+    old = {"units": {"USD": [{"val": 5, "end": "2026-09-30", "form": "10-Q", "filed": "2019-02-01"}]}}
+    new = {"units": {"USD": [{"val": 95, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"}]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "Revenues": old, "RevenueFromContractWithCustomerExcludingAssessedTax": new})).history("AAPL")
+    assert len(h["revenue"]) == 1
+    assert h["revenue"][0]["value"] == 95
+    assert h["revenue"][0]["tag"] == "RevenueFromContractWithCustomerExcludingAssessedTax"
+
+
 def _search_session():
     return FakeSession({
         edgar.TICKERS_URL: FakeResponse(json_data={
