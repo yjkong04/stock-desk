@@ -39,7 +39,10 @@ when code was merely written.
 
 ## In progress
 
-- Nothing currently in progress.
+- [ ] **Historical fundamentals parsing** (`feature/historical-fundamentals` branch): `Edgar`
+  currently keeps only the latest value per fundamentals tag; extending it to the full reported
+  history so the Research page can show trend charts instead of single data points. See
+  `docs/decisions/0004-historical-fundamentals.md`.
 
 ## Pending (Phase 1 / early Phase 2)
 
