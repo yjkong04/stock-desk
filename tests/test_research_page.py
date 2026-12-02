@@ -91,6 +91,47 @@ def test_format_ratio_value_percent_vs_multiple():
     assert r.format_ratio_value("price_to_sales", 2.5) == "2.50x"
 
 
+def _fact(value, period_end):
+    return {"value": value, "period_end": period_end, "form": "10-Q", "tag": "x"}
+
+
+def test_extract_metrics_flattens_growth_ratios_and_signals():
+    fundamentals = {
+        "revenue": _fact(1_000_000.0, "2026-09-30"),
+        "net_income": _fact(100_000.0, "2026-09-30"),
+        "cash": _fact(500_000.0, "2026-09-30"),
+        "long_term_debt": _fact(200_000.0, "2026-09-30"),
+        "total_assets": _fact(2_000_000.0, "2026-09-30"),
+        "total_liabilities": _fact(800_000.0, "2026-09-30"),
+    }
+    history = {
+        "revenue": [_fact(800_000.0, "2025-09-30"), _fact(1_000_000.0, "2026-09-30")],
+        "net_income": [_fact(80_000.0, "2025-09-30"), _fact(100_000.0, "2026-09-30")],
+    }
+    closes = [100.0 + i for i in range(60)]
+    bench = [400.0 + i for i in range(60)]
+    out = r.extract_metrics(fundamentals, history, 5_000_000.0, closes, bench)
+
+    # Growth/ratio values pass through as bare numbers (not the {"value": ...} wrapper).
+    assert out["revenue_yoy_growth"] == pytest.approx(0.25)
+    assert out["net_income_yoy_growth"] == pytest.approx(0.25)
+    assert out["price_to_sales"] == pytest.approx(5.0)
+    assert out["net_margin"] == pytest.approx(0.1)
+    assert out["cash_to_debt"] == pytest.approx(2.5)
+    assert out["liabilities_to_assets"] == pytest.approx(0.4)
+    # Signals are merged in flat, as desk/signals.py::compute already returns them.
+    assert "momentum_21d" in out
+    assert "relative_return_21d_vs_benchmark" in out
+
+
+def test_extract_metrics_skips_signals_when_too_few_closes():
+    fundamentals = {"revenue": _fact(1_000_000.0, "2026-09-30")}
+    history: dict = {}
+    out = r.extract_metrics(fundamentals, history, None, [1.0, 2.0], None)
+    assert "momentum_21d" not in out
+    assert "revenue" not in out  # revenue alone without net_income/market_cap computes nothing
+
+
 class FakeEdgar:
     def search(self, query, limit=10):
         return []
@@ -141,6 +182,8 @@ def test_research_page_renders_for_valid_ticker_with_full_data(tmp_path, monkeyp
 
     _paths(tmp_path, monkeypatch)
     conn = db.connect(config.DB_PATH)
+    from datetime import datetime, timezone
+    db.add_ticker(conn, "AAPL", datetime(2026, 1, 1, tzinfo=timezone.utc))
     conn.close()
 
     monkeypatch.setattr(research_page, "_overview", lambda t: _fake_overview(t))
@@ -161,6 +204,137 @@ def test_research_page_renders_for_valid_ticker_with_full_data(tmp_path, monkeyp
     assert not any("Not enough historical data points" in t for t in texts)
     assert any("Revenue growth" in t for t in texts)
     assert any("Fake Co" in t for t in texts)
+    assert any("Investment score" in t for t in texts)
+    assert any("Growth" in t for t in texts)
+
+
+def test_research_page_score_section_handles_missing_sector(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    from desk import config, db
+    from desk.ui.pages import research_page, watchlist_page
+
+    _paths(tmp_path, monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    conn.close()
+
+    def _overview_no_sector(ticker):
+        overview = dict(_fake_overview(ticker))
+        overview["sector"] = None
+        return overview
+
+    monkeypatch.setattr(research_page, "_overview", _overview_no_sector)
+    monkeypatch.setattr(research_page, "_price_history", lambda t: _fake_price_rows(t))
+    monkeypatch.setattr(watchlist_page, "_edgar_client", lambda: FakeEdgar())
+    monkeypatch.setattr(research_page, "_edgar_client", lambda: FakeEdgar())
+
+    app = str(Path(__file__).resolve().parent.parent / "app.py")
+    at = AppTest.from_file(app, default_timeout=30).run()
+
+    at.tabs[5].text_input[0].set_value("AAPL")
+    at.run()
+    assert not at.exception
+    texts = [m.value for m in at.markdown]
+    assert any("Investment score" in t for t in texts)
+
+
+def test_peer_metrics_skips_tickers_outside_focus_sector(tmp_path, monkeypatch):
+    from desk import config, db
+    from desk.ui.pages import research_page
+
+    _paths(tmp_path, monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    from datetime import datetime, timezone
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    db.add_ticker(conn, "AAPL", now)
+    db.add_ticker(conn, "MSFT", now)  # same sector in the fake overview below
+    db.add_ticker(conn, "XOM", now)   # different sector -- must be excluded
+
+    def _overview(ticker):
+        sector = "Energy" if ticker == "XOM" else "Technology"
+        return {"name": ticker, "sector": sector, "industry": "x", "exchange": "NYSE",
+                "market_cap": 1_000_000_000.0, "description": "x"}
+
+    def _history(ticker):
+        return {
+            "revenue": [_fact(800_000.0, "2025-09-30"), _fact(1_000_000.0, "2026-09-30")],
+            "net_income": [_fact(80_000.0, "2025-09-30"), _fact(100_000.0, "2026-09-30")],
+        }
+
+    monkeypatch.setattr(research_page, "_overview", _overview)
+    monkeypatch.setattr(research_page, "_fundamentals_history", _history)
+    monkeypatch.setattr(research_page, "_price_history", lambda t: _fake_price_rows(t))
+
+    peers = research_page._peer_metrics(conn, "AAPL", "Technology")
+    conn.close()
+
+    assert "MSFT" in peers
+    assert "XOM" not in peers
+    assert "AAPL" not in peers  # focus ticker itself is never its own peer
+
+
+def _duration_fact(value, start, end):
+    return {"value": value, "period_end": end, "form": "10-Q", "tag": "x", "start": start}
+
+
+def test_peer_metrics_never_mixes_quarterly_and_annual_totals_in_growth_rate(tmp_path, monkeypatch):
+    """Regression test: a peer's revenue history legitimately contains both ~91-day quarterly
+    facts and a ~365-day full-fiscal-year total (10-K reporting Q4, which SEC filers don't file
+    a standalone 10-Q for -- see edgar.quarterly_only's docstring). If _peer_metrics fed this raw
+    history straight into extract_metrics/compute_growth_rates, the "one year ago" comparison
+    could match the prior year's ANNUAL total instead of the nonexistent prior-year quarter,
+    producing a wildly wrong growth rate. _peer_metrics must filter through quarterly_only()
+    first, same as _fundamentals_section already does for the Valuation section."""
+    from desk import config, db
+    from desk.ui.pages import research_page
+
+    _paths(tmp_path, monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    from datetime import datetime, timezone
+    db.add_ticker(conn, "MSFT", datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    mixed_history = {
+        "revenue": [
+            _duration_fact(90, "2025-01-01", "2025-03-31"),
+            _duration_fact(95, "2025-04-01", "2025-06-30"),
+            _duration_fact(100, "2025-07-01", "2025-09-30"),
+            _duration_fact(400, "2024-10-01", "2025-09-30"),  # full fiscal year, ~365 days
+            _duration_fact(105, "2025-10-01", "2025-12-31"),
+        ],
+    }
+
+    def _overview(ticker):
+        return {"name": ticker, "sector": "Technology", "industry": "x", "exchange": "NYSE",
+                "market_cap": 1_000_000_000.0, "description": "x"}
+
+    monkeypatch.setattr(research_page, "_overview", _overview)
+    monkeypatch.setattr(research_page, "_fundamentals_history", lambda t: mixed_history)
+    monkeypatch.setattr(research_page, "_price_history", lambda t: _fake_price_rows(t))
+
+    peers = research_page._peer_metrics(conn, "AAPL", "Technology")
+    conn.close()
+
+    # Correct (quarterly_only-filtered) comparison: latest quarter (105, 2025-12-31) has no
+    # period within 45 days of one year earlier among the real quarters, so no growth rate
+    # should be reported at all -- NOT the bogus 105/400-1 = -73.75% an unfiltered raw-history
+    # comparison against the annual total would produce.
+    assert "revenue_yoy_growth" not in peers.get("MSFT", {})
+
+
+def test_peer_metrics_returns_empty_without_a_sector(tmp_path, monkeypatch):
+    from desk import config, db
+    from desk.ui.pages import research_page
+
+    _paths(tmp_path, monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    from datetime import datetime, timezone
+    db.add_ticker(conn, "MSFT", datetime(2026, 1, 1, tzinfo=timezone.utc))
+
+    assert research_page._peer_metrics(conn, "AAPL", None) == {}
+    assert research_page._peer_metrics(conn, "AAPL", "") == {}
+    conn.close()
 
 
 def test_research_page_handles_empty_price_history(tmp_path, monkeypatch):
