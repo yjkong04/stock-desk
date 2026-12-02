@@ -59,6 +59,38 @@ when code was merely written.
 
 - Nothing currently in progress.
 
+## Scoped: Phase 3 quantitative modeling (not yet built)
+
+ML scope was discussed and narrowed to fit what the data actually supports (see
+`CLAUDE.md` §3C/§5). Not started — no code, no new modules yet.
+
+- **Blocker found**: fundamentals have no point-in-time persistence. `desk/fetch/edgar.py`
+  fetches live each call; nothing stores "what was known as of date X" with filing/availability
+  dates. Using current fundamentals to build historically-labeled training rows would be exactly
+  the look-ahead leakage `CLAUDE.md` §4/§5 prohibits. Fundamentals-based features are therefore
+  **out of scope for v1** until historical fundamentals snapshots carry real as-of metadata — a
+  data-engineering task, not a modeling one.
+- **v1 feature set: price-only.** Reuse `desk/signals.py` (momentum 21d/63d, 21d annualized
+  volatility, z-score, drawdown-from-high, RSI(14), relative return vs SPY) via a new
+  `desk/features/price_features.py` — these are already point-in-time clean, computed only from
+  historical closes.
+- **Data check (2026-12-01)**: 20 watchlist tickers + SPY, ~139 trading days each
+  (2026-05-14 → 2026-12-01; AAPL/MSFT/SPY have 142). This is thin — not enough calendar history
+  for real walk-forward validation at the 1m/3m horizons.
+- **v1 horizon: 1-week (5-day) only** (`config.HORIZONS["1w"]`), not 1m/3m — it's the only
+  horizon with enough non-overlapping windows (~27) in ~7 months of history to walk-forward over
+  meaningfully. 1m/3m deferred until more nightly price history accumulates.
+- **Pool cross-sectionally across all 20 tickers** per date rather than one model per ticker —
+  per-ticker there are only ~130 rows; pooled, ~2,600 rows, a more usable (still small) sample for
+  Ridge/Lasso.
+- **Baseline required first**: historical-average return, per `CLAUDE.md` §3C — a complex model
+  is only kept if it beats this out-of-sample.
+- Planned new modules: `desk/features/price_features.py`, `desk/models/baselines.py`,
+  `desk/models/training.py`, `desk/models/evaluation.py` (chronological splits only, walk-forward,
+  fold count always displayed alongside any result given how few folds currently exist).
+- `docs/modeling_methodology.md` to be updated to document the low-confidence caveat on
+  evaluation results until price history grows, before any result is shown anywhere in the UI.
+
 ## Pending (Phase 1 / early Phase 2)
 
 - [ ] Decide whether/how a `PriceProvider` interface should be formalized (currently yfinance and
