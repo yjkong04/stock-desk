@@ -11,7 +11,7 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from desk import clock, config, db, metrics, signals, valuation
+from desk import clock, config, db, metrics, scoring, signals, valuation
 from desk.fetch import company, prices
 from desk.fetch.edgar import is_quarterly_period, quarterly_only
 from desk.ui import charts
@@ -91,6 +91,107 @@ def relative_return_vs_benchmark(ticker_rows: list[dict],
     if bench_total is None:
         return None, False
     return ticker_total - bench_total, ticker_adj and bench_adj
+
+
+def extract_metrics(fundamentals: dict, history: dict, market_cap: float | None,
+                    closes: list[float], benchmark_closes: list[float] | None) -> dict[str, float]:
+    """Flatten the growth/ratio/signal outputs for one ticker into the plain
+    `{metric_key: value}` shape desk/scoring.py::compute_score expects.
+
+    `valuation.compute_growth_rates`/`compute_ratios` return richer
+    `{metric_key: {"value": ..., "label": ..., ...}}` dicts -- only the bare
+    numeric value is kept here. `signals.compute` already returns a flat
+    dict (or None when there are fewer than 20 closes), so it's merged in
+    as-is."""
+    merged: dict[str, float] = {}
+    growth = valuation.compute_growth_rates(history)
+    merged.update({k: v["value"] for k, v in growth.items()})
+    ratios = valuation.compute_ratios(fundamentals, market_cap)
+    merged.update({k: v["value"] for k, v in ratios.items()})
+    signal_values = signals.compute(closes, benchmark_closes)
+    if signal_values is not None:
+        merged.update(signal_values)
+    return merged
+
+
+def _peer_metrics(conn, focus_ticker: str, focus_sector: str | None) -> dict[str, dict[str, float]]:
+    """Same-sector watchlist tickers' flat metric dicts, reusing this page's own
+    cached fetch functions (decision 0005: watchlist-as-peer-group, no new fetch
+    machinery, no extra rate-limit exposure beyond viewing the page already causes)."""
+    if not focus_sector:
+        return {}
+    peers: dict[str, dict[str, float]] = {}
+    for peer in db.active_watchlist(conn):
+        if peer == focus_ticker:
+            continue
+        peer_overview = _overview(peer)
+        if peer_overview.get("sector") != focus_sector:
+            continue
+        peer_history = _fundamentals_history(peer)
+        peer_fundamentals = {key: periods[-1] for key, periods in peer_history.items()}
+        peer_rows = _price_history(peer)
+        if not peer_rows:
+            continue
+        peer_closes = [r["close"] for r in peer_rows]
+        bench_rows = _price_history(config.BENCHMARK) if peer != config.BENCHMARK else peer_rows
+        bench_closes = [r["close"] for r in bench_rows]
+        # quarterly_only(), not the raw history -- growth rates must never compare a quarter
+        # against a mixed-in full-fiscal-year total (same bug class fixed for the Valuation
+        # section's growth rates; see edgar.quarterly_only's docstring).
+        peer_result = extract_metrics(peer_fundamentals, quarterly_only(peer_history),
+                                      peer_overview.get("market_cap"), peer_closes, bench_closes)
+        if peer_result:
+            peers[peer] = peer_result
+    return peers
+
+
+_SCORE_CATEGORY_ORDER = ("growth", "profitability", "financial_health", "valuation", "quantitative_risk")
+
+
+def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, history: dict,
+                   closes: list[float], benchmark_closes: list[float] | None) -> None:
+    with card(f"research-score-{ticker}"):
+        show('<p class="sd-card-title">Investment score</p>')
+        company_metrics = extract_metrics(fundamentals, history, overview.get("market_cap"),
+                                          closes, benchmark_closes or [])
+        peer_metrics = _peer_metrics(conn, ticker, overview.get("sector"))
+        result = scoring.compute_score(company_metrics, peer_metrics)
+        composite = result["composite"]
+        if composite is None:
+            show('<p class="sd-muted">Not enough data to compute a score yet -- too few '
+                 "fundamentals, price history, or peer comparisons are available for this ticker.</p>")
+            return
+
+        show(f'<p class="sd-body" style="font-size:2.2rem;"><span class="sd-num">{composite:.1f}</span>'
+             ' <span class="sd-muted" style="font-size:1rem;">/ 100</span></p>')
+        show('<p class="sd-muted">This is NOT a buy/sell recommendation -- it is a quantitative '
+             "snapshot across growth, profitability, financial health, valuation, and risk, each "
+             "scored against same-sector watchlist peers where enough are tracked. A strong "
+             "composite can still hide a real weakness in one category below -- read the "
+             "breakdown, don't just take the headline number.</p>")
+
+        for category in _SCORE_CATEGORY_ORDER:
+            info = result["categories"].get(category)
+            if info is None:
+                continue
+            score_text = "Not enough data" if info["score"] is None else f'{info["score"]:.1f}'
+            weight_text = f'{info["weight"] * 100:.0f}%' if info["weight"] else "0%"
+            show(f'<p class="sd-label">{esc(info["label"])} '
+                 f'<span class="sd-muted">&middot; score {esc(score_text)} &middot; weight {esc(weight_text)}</span></p>')
+            if not info["metrics"]:
+                show('<p class="sd-muted">No computable metrics for this category.</p>')
+                continue
+            for metric_key, metric_info in info["metrics"].items():
+                value_text = format_score_metric_value(metric_key, metric_info["value"])
+                if metric_info["sector_adjusted"]:
+                    source_text = f'Sector-adjusted ({metric_info["peer_count"]} peers)'
+                else:
+                    source_text = (f'Generic benchmark ({metric_info["peer_count"]} peers, not enough '
+                                   "tracked in this sector)")
+                show(f'<p class="sd-body"><span class="sd-num">{esc(value_text)}</span> '
+                     f'{esc(LABELS.get(metric_key, metric_key.replace("_", " ")))} -- '
+                     f'score {metric_info["score"]:.1f} '
+                     f'<span class="sd-muted">&middot; {esc(source_text)}</span></p>')
 
 
 def _resolve_ticker(conn) -> str | None:
@@ -260,6 +361,17 @@ def format_ratio_value(key: str, value: float) -> str:
     return fmt_pct(value) if key in _PERCENT_RATIOS else f"{value:.2f}x"
 
 
+# Score-section metrics not covered by `_PERCENT_RATIOS`/`format_ratio_value` above
+# (those two were defined for the Valuation & financial health section's narrower
+# metric set). `price_to_sales` and `cash_to_debt` are genuine multiples ("x");
+# everything else `desk/scoring.py` scores is a percentage-like figure.
+_SCORE_RATIO_MULTIPLES = {"price_to_sales", "cash_to_debt"}
+
+
+def format_score_metric_value(key: str, value: float) -> str:
+    return f"{value:.2f}x" if key in _SCORE_RATIO_MULTIPLES else fmt_pct(value)
+
+
 def _valuation_section(ticker: str, fundamentals: dict, history: dict, market_cap: float | None) -> None:
     with card(f"research-valuation-{ticker}"):
         show('<p class="sd-card-title">Valuation &amp; financial health</p>')
@@ -304,6 +416,24 @@ def render(conn, now: datetime) -> None:
     ticker = _resolve_ticker(conn)
     if ticker is None:
         return
+
+    # Fetch (all cached) what the score section needs up front so it can render first,
+    # as the headline "so what" answer -- the sections below repeat these same cached
+    # calls to build their own views, which costs nothing extra since they're cached.
+    score_overview = _overview(ticker)
+    score_raw_history = _fundamentals_history(ticker)
+    score_fundamentals = {key: periods[-1] for key, periods in score_raw_history.items()}
+    # quarterly_only(), not the raw history -- compute_growth_rates must never compare a
+    # quarter against a mixed-in full-fiscal-year total. `score_fundamentals` above still
+    # uses the raw (unfiltered) history, matching _fundamentals_section's latest-snapshot
+    # semantics -- only the growth-rate input needs a single, consistent cadence.
+    score_history = quarterly_only(score_raw_history)
+    score_rows = _price_history(ticker)
+    score_closes = [r["close"] for r in score_rows]
+    score_bench_rows = (_price_history(config.BENCHMARK) if ticker != config.BENCHMARK else score_rows)
+    score_bench_closes = [r["close"] for r in score_bench_rows]
+    _score_section(conn, ticker, score_overview, score_fundamentals, score_history,
+                   score_closes, score_bench_closes)
 
     top = st.columns(2)
     with top[0]:
