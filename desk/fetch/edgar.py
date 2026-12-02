@@ -18,6 +18,10 @@ FACT_TAGS = {
     "long_term_debt": ["LongTermDebt", "LongTermDebtNoncurrent"],
     "total_assets": ["Assets"],
     "total_liabilities": ["Liabilities"],
+    # Added per docs/decisions/0007-expanded-fundamentals-coverage.md -- unlock Price/Book and
+    # Price/Free-cash-flow. Same us-gaap/USD shape as every tag above, no new namespace needed.
+    "stockholders_equity": ["StockholdersEquity"],
+    "capital_expenditures": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsForCapitalImprovements"],
 }
 
 
