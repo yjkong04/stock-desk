@@ -87,6 +87,54 @@ def test_unknown_ticker():
         edgar.Edgar("ua", session=_session()).cik("ZZZZ")
 
 
+def test_history_returns_full_series_oldest_to_newest():
+    e = edgar.Edgar("ua", session=_session())
+    h = e.history("AAPL")
+    # The fixture's 2026-12-31 entry is form="8-K", excluded like fundamentals() always has --
+    # only 10-Q/10-K are periodic reports.
+    assert [p["period_end"] for p in h["revenue"]] == ["2026-06-30", "2026-09-30"]
+    assert [p["value"] for p in h["revenue"]] == [90, 95]
+    assert h["net_income"] == [{"value": 20, "period_end": "2026-09-30", "form": "10-Q",
+                                "tag": "NetIncomeLoss", "start": None}]
+    assert "cash" not in h
+
+
+def test_history_matches_fundamentals_latest_entry():
+    e = edgar.Edgar("ua", session=_session())
+    assert e.fundamentals("AAPL")["revenue"] == e.history("AAPL")["revenue"][-1]
+
+
+def test_history_dedupes_quarter_over_year_to_date_per_end_date():
+    rev = {"units": {"USD": [
+        {"val": 300, "start": "2026-01-01", "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"},
+        {"val": 100, "start": "2026-07-01", "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"},
+    ]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "RevenueFromContractWithCustomerExcludingAssessedTax": rev})).history("AAPL")
+    assert len(h["revenue"]) == 1
+    assert h["revenue"][0]["value"] == 100
+    assert h["revenue"][0]["start"] == "2026-07-01"
+
+
+def test_history_merges_across_tags_for_a_switched_metric():
+    old = {"units": {"USD": [{"val": 5, "end": "2018-12-31", "form": "10-K", "filed": "2019-02-01"}]}}
+    new = {"units": {"USD": [{"val": 95, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"}]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "Revenues": old, "RevenueFromContractWithCustomerExcludingAssessedTax": new})).history("AAPL")
+    assert [p["period_end"] for p in h["revenue"]] == ["2018-12-31", "2026-09-30"]
+    assert [p["tag"] for p in h["revenue"]] == ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"]
+
+
+def test_history_prefers_newest_filed_when_both_tags_report_same_end_date():
+    old = {"units": {"USD": [{"val": 5, "end": "2026-09-30", "form": "10-Q", "filed": "2019-02-01"}]}}
+    new = {"units": {"USD": [{"val": 95, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-20"}]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "Revenues": old, "RevenueFromContractWithCustomerExcludingAssessedTax": new})).history("AAPL")
+    assert len(h["revenue"]) == 1
+    assert h["revenue"][0]["value"] == 95
+    assert h["revenue"][0]["tag"] == "RevenueFromContractWithCustomerExcludingAssessedTax"
+
+
 def _search_session():
     return FakeSession({
         edgar.TICKERS_URL: FakeResponse(json_data={
@@ -115,3 +163,40 @@ def test_search_empty_query_returns_nothing():
 
 def test_search_no_match():
     assert edgar.Edgar("ua", session=_search_session()).search("ZZZNOPE") == []
+
+
+def _flow(value, start, end):
+    return {"value": value, "period_end": end, "form": "10-Q", "tag": "x", "start": start}
+
+
+def test_quarterly_only_drops_annual_totals_that_cause_a_sawtooth():
+    # Three ~91-day quarters plus one ~365-day fiscal-year total (the pattern a 10-K reporting
+    # Q4-via-full-year actually produces) -- the annual point is ~4x a quarter and must be
+    # dropped so a trend chart doesn't show a misleading spike every fourth point.
+    history = {"revenue": [
+        _flow(90, "2025-10-01", "2025-12-31"),
+        _flow(95, "2026-01-01", "2026-03-31"),
+        _flow(100, "2026-04-01", "2026-06-30"),
+        _flow(400, "2025-10-01", "2026-09-30"),  # full fiscal year, ~365 days
+        _flow(105, "2026-07-01", "2026-09-30"),
+    ]}
+    result = edgar.quarterly_only(history)
+    assert [p["value"] for p in result["revenue"]] == [90, 95, 100, 105]
+
+
+def test_quarterly_only_falls_back_to_annual_when_fewer_than_two_quarters():
+    history = {"revenue": [_flow(380, "2024-10-01", "2025-09-30"), _flow(400, "2025-10-01", "2026-09-30")]}
+    result = edgar.quarterly_only(history)
+    assert [p["value"] for p in result["revenue"]] == [380, 400]
+
+
+def test_quarterly_only_passes_through_instant_balance_sheet_metrics_unfiltered():
+    history = {"cash": [{"value": 50, "period_end": "2026-06-30", "form": "10-Q", "tag": "x", "start": None},
+                        {"value": 55, "period_end": "2026-09-30", "form": "10-Q", "tag": "x", "start": None}]}
+    assert edgar.quarterly_only(history) == history
+
+
+def test_is_quarterly_period():
+    assert edgar.is_quarterly_period(_flow(100, "2026-07-01", "2026-09-30")) is True
+    assert edgar.is_quarterly_period(_flow(400, "2025-10-01", "2026-09-30")) is False
+    assert edgar.is_quarterly_period({"period_end": "2026-09-30", "start": None}) is False

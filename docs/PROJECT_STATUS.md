@@ -36,6 +36,12 @@ when code was merely written.
   free-text qualitative notes field persisted per ticker. Commit `26bedc1`. Built by
   data-engineer/financial-analyst/frontend-engineer subagents against interfaces fixed up front,
   reviewed by qa-reviewer before commit.
+- [x] **Historical fundamentals parsing** (`feature/historical-fundamentals` branch, PR #1):
+  `Edgar.history()` returns every reported periodic value per metric, not just the latest
+  (commit `b9455a6`); the Research page's Fundamentals section gained a trend chart with a
+  metric picker (`fb2bf51`); the Valuation section gained a "Growth" category with YoY
+  revenue/net-income growth rates, computed only when a reported period falls close enough to
+  one year earlier (`233250a`). See `docs/decisions/0004-historical-fundamentals.md`.
 
 ## In progress
 
@@ -58,10 +64,6 @@ when code was merely written.
 
 ## Known issues / technical debt
 
-- `desk/fetch/edgar.py` fetches filings and now parses latest-snapshot fundamentals into
-  structured numbers (`Edgar.fundamentals()`), but only the single latest value per tag — no
-  historical trend across multiple periods yet, which CLAUDE.md §3B asks for ("show historical
-  trends rather than relying exclusively on the latest financial snapshot").
 - `desk/fetch/company.py::overview` depends on `yfinance.Ticker().info`, which is documented as
   unreliable/inconsistent across tickers (`docs/data_sources.md`) — every field degrades to
   `None` rather than failing the page, but coverage quality in production hasn't been verified
@@ -72,16 +74,18 @@ when code was merely written.
 
 ## Recent commits
 
+- `233250a` — `feat(data): add YoY growth rates to the Research page's valuation section`
+- `fb2bf51` — `feat(ui): show a fundamentals trend chart on the Research page`
+- `b9455a6` — `feat(data): parse full fundamentals history, not just the latest value`
+- `fce8d6e` — `fix(ui): lay out Research page section cards two-by-two`
 - `26bedc1` — `feat(ui): add Research page for any US-listed ticker`
 - `8ab3156` — `feat(data): search SEC-registered US tickers by name or symbol`
-- `8b68d17` — `feat(data): store adjusted close prices alongside trading prices`
-- `b957395` — `agentic developing and agent orchestration rules` (CLAUDE.md §15, by the user)
-- `202deec` — `feat: add quant price signals and confidence calibration scoring`
 
 ## Next recommended task
 
-Verify the Research page against real tickers in a browser (the agents that built it only ran
-`streamlit.testing.v1.AppTest`-based tests with injected fake data — nobody has visually checked
-layout, or confirmed `yfinance.Ticker().info` actually returns usable fields for a real ticker in
-this environment). After that, historical (not just latest-snapshot) fundamentals parsing in
-`desk/fetch/edgar.py` is the natural next step toward real Phase 2 fundamental analysis.
+Verify the Research page against real tickers in a browser — the trend chart and growth rates
+are only covered by `streamlit.testing.v1.AppTest` tests with injected fake data (same
+verification gap noted for the rest of the Research page); nobody has confirmed what a real
+multi-year SEC filing history actually looks like rendered, or how it handles companies with
+sparse/irregular filing history. After that, Stock Discovery/Screening (CLAUDE.md §3A, Phase 4)
+is the next unbuilt functional area.

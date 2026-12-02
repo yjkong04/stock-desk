@@ -21,6 +21,20 @@ def moving_average(values: Sequence[float], n: int) -> list[float | None]:
     return out
 
 
+def trailing_sum(values: Sequence[float], n: int = 4) -> list[float | None]:
+    """Rolling sum of the current point plus the preceding n-1 points -- a trailing-twelve-month
+    (TTM) figure when `values` are consecutive quarters (n=4). None where a full window isn't
+    available yet. Used to cancel out seasonal patterns (e.g. a holiday-quarter revenue spike)
+    that a raw quarterly series shows but a smoothed trend shouldn't."""
+    out: list[float | None] = []
+    for i in range(len(values)):
+        if i < n - 1:
+            out.append(None)
+        else:
+            out.append(sum(values[i - n + 1:i + 1]))
+    return out
+
+
 def max_drawdown(values: Sequence[float]) -> float:
     peak, worst = None, 0.0
     for v in values:

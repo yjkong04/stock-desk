@@ -59,6 +59,20 @@ def price_chart(df: pd.DataFrame):
     return _style(chart)
 
 
+def fundamentals_trend_chart(df: pd.DataFrame):
+    """One reported fundamentals metric's full history -- a point per filed period, not a
+    continuous daily series like price_chart, so points are marked explicitly."""
+    d = df.assign(period_end=pd.to_datetime(df["period_end"]))
+    chart = alt.Chart(d).mark_line(strokeWidth=2, color=TOKENS["ink"], point=True).encode(
+        x=alt.X("period_end:T", axis=alt.Axis(format="%b %Y", labelAngle=0)),
+        y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="$,.2s")),
+        tooltip=[alt.Tooltip("period_end:T", title="Period end", format="%b %d, %Y"),
+                 alt.Tooltip("value:Q", title="Value", format="$,.0f"),
+                 alt.Tooltip("form:N", title="Form")],
+    ).properties(height=200)
+    return _style(chart)
+
+
 SPARK_W, SPARK_H = 120, 32
 
 

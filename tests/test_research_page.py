@@ -29,6 +29,22 @@ def test_last_moving_average_not_enough_history():
     assert r.last_moving_average(values, 50) is None
 
 
+def _period(value, end):
+    return {"value": value, "period_end": end, "form": "10-Q", "tag": "x", "start": "s"}
+
+
+def test_apply_ttm_drops_incomplete_windows_and_sums_the_rest():
+    periods = [_period(90, "2025-12-31"), _period(95, "2026-03-31"), _period(100, "2026-06-30"),
+              _period(105, "2026-09-30"), _period(110, "2026-12-31")]
+    ttm = r.apply_ttm(periods)
+    assert [p["value"] for p in ttm] == [390, 410]
+    assert [p["period_end"] for p in ttm] == ["2026-09-30", "2026-12-31"]
+
+
+def test_apply_ttm_empty_when_fewer_than_four_periods():
+    assert r.apply_ttm([_period(90, "2026-06-30"), _period(95, "2026-09-30")]) == []
+
+
 def test_relative_return_vs_benchmark_aligns_on_ticker_dates():
     ticker_rows = [{"date": "2026-01-01", "close": 100.0}, {"date": "2026-01-02", "close": 110.0}]
     benchmark_rows = [{"date": "2025-12-31", "close": 50.0}, {"date": "2026-01-01", "close": 200.0},
@@ -80,8 +96,15 @@ class FakeEdgar:
         return []
 
     def fundamentals(self, ticker):
-        return {"revenue": {"value": 1_000_000.0, "period_end": "2026-09-30", "form": "10-Q"},
-                "net_income": {"value": 100_000.0, "period_end": "2026-09-30", "form": "10-Q"}}
+        return {key: periods[-1] for key, periods in self.history(ticker).items()}
+
+    def history(self, ticker):
+        return {
+            "revenue": [{"value": 800_000.0, "period_end": "2025-09-30", "form": "10-Q", "tag": "Revenues"},
+                       {"value": 900_000.0, "period_end": "2026-06-30", "form": "10-Q", "tag": "Revenues"},
+                       {"value": 1_000_000.0, "period_end": "2026-09-30", "form": "10-Q", "tag": "Revenues"}],
+            "net_income": [{"value": 100_000.0, "period_end": "2026-09-30", "form": "10-Q", "tag": "NetIncomeLoss"}],
+        }
 
 
 def _paths(tmp_path, monkeypatch):
@@ -134,6 +157,9 @@ def test_research_page_renders_for_valid_ticker_with_full_data(tmp_path, monkeyp
     assert not at.exception
     texts = [m.value for m in at.markdown]
     assert any("Company overview" in t for t in texts)
+    assert any("Trend" in t for t in texts)
+    assert not any("Not enough historical data points" in t for t in texts)
+    assert any("Revenue growth" in t for t in texts)
     assert any("Fake Co" in t for t in texts)
 
 

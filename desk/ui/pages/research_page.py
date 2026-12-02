@@ -13,9 +13,10 @@ import streamlit as st
 
 from desk import clock, config, db, metrics, signals, valuation
 from desk.fetch import company, prices
+from desk.fetch.edgar import is_quarterly_period, quarterly_only
 from desk.ui import charts
 from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, show
-from desk.ui.pages.watchlist_page import _edgar_client, fundamentals_rows
+from desk.ui.pages.watchlist_page import LABELS, _edgar_client, fundamentals_rows
 
 MAX_DESCRIPTION_CHARS = 300
 
@@ -45,6 +46,17 @@ def last_moving_average(values: list[float], n: int) -> float | None:
         if v is not None:
             return v
     return None
+
+
+def apply_ttm(periods: list[dict]) -> list[dict]:
+    """Trailing-twelve-month view of a quarterly fundamentals series: each point becomes the sum
+    of itself and the preceding 3 quarters, cancelling out seasonal patterns (e.g. a holiday-
+    quarter revenue spike) that the raw quarterly series shows but a smoothed trend shouldn't.
+    Drops the first 3 points, which don't have a full trailing window yet -- never shows a
+    partial-window sum as if it were a real TTM figure."""
+    values = [p["value"] for p in periods]
+    ttm = metrics.trailing_sum(values, n=4)
+    return [{**p, "value": v} for p, v in zip(periods, ttm) if v is not None]
 
 
 def closes_for_return(rows: list[dict]) -> tuple[list[float], bool]:
@@ -184,34 +196,63 @@ def _performance_section(ticker: str) -> list[dict]:
     return rows
 
 
-def _fundamentals_data(ticker: str) -> dict | None:
+@st.cache_data(ttl=3600, show_spinner=False)
+def _fundamentals_history(ticker: str) -> dict:
+    """Every reported value per metric (oldest to newest) -- fetched once per ticker and reused
+    for both the latest-snapshot rows and the trend chart below, rather than hitting SEC twice."""
     client = _edgar_client()
     if client is None:
-        return None
+        return {}
     try:
-        return client.fundamentals(ticker)
+        return client.history(ticker)
     except Exception:
-        return None
+        return {}
 
 
-def _fundamentals_section(ticker: str) -> dict:
+def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
+    """Returns (fundamentals_latest_snapshot, single_cadence_history) -- the latest snapshot uses
+    whatever was most recently reported (same as before trend charts existed), but the trend
+    chart and the valuation section's growth rates use quarterly_only()'s single-cadence series,
+    never mixing quarterly and full-fiscal-year figures in one comparison."""
     with card(f"research-fundamentals-{ticker}"):
         show('<p class="sd-card-title">Fundamentals &middot; Reported (SEC filings)</p>')
-        fundamentals = _fundamentals_data(ticker)
-        if fundamentals is None:
+        history = _fundamentals_history(ticker)
+        if not history:
             show('<p class="sd-muted">Fundamentals unavailable.</p>')
-            return {}
+            return {}, {}
+        fundamentals = {key: periods[-1] for key, periods in history.items()}
         rows = fundamentals_rows(fundamentals)
+        single_cadence = quarterly_only(history)
         if not rows:
             show('<p class="sd-muted">No reported fundamentals found for this ticker.</p>')
-            return fundamentals
+            return fundamentals, single_cadence
         show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {esc(label)} '
                      f'<span class="sd-muted">&middot; {esc(asof)}</span></p>' for label, v, asof in rows))
-    return fundamentals
+
+        trendable = {key: periods for key, periods in single_cadence.items() if len(periods) >= 2}
+        show('<p class="sd-label">Trend</p>')
+        if not trendable:
+            show('<p class="sd-muted">Not enough historical data points yet for a trend chart.</p>')
+        else:
+            options = {LABELS.get(key, key): key for key in trendable}
+            choice = st.selectbox("Metric", list(options.keys()), key=f"trend-metric-{ticker}",
+                                  label_visibility="collapsed")
+            periods = trendable[options[choice]]
+            is_quarterly = all(is_quarterly_period(p) for p in periods)
+            ttm_eligible = is_quarterly and len(periods) >= 4
+            use_ttm = False
+            if ttm_eligible:
+                use_ttm = st.checkbox("Trailing twelve months (smooths seasonal quarters)",
+                                      key=f"ttm-{ticker}-{options[choice]}")
+            if use_ttm:
+                periods = apply_ttm(periods)
+            st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(periods)), use_container_width=True)
+    return fundamentals, single_cadence
 
 
-_PERCENT_RATIOS = {"net_margin", "operating_cash_flow_margin", "liabilities_to_assets"}
-_CATEGORY_TITLES = {"valuation": "Valuation", "profitability": "Profitability",
+_PERCENT_RATIOS = {"net_margin", "operating_cash_flow_margin", "liabilities_to_assets",
+                   "revenue_yoy_growth", "net_income_yoy_growth"}
+_CATEGORY_TITLES = {"growth": "Growth", "valuation": "Valuation", "profitability": "Profitability",
                     "financial_health": "Financial health"}
 
 
@@ -219,20 +260,20 @@ def format_ratio_value(key: str, value: float) -> str:
     return fmt_pct(value) if key in _PERCENT_RATIOS else f"{value:.2f}x"
 
 
-def _valuation_section(ticker: str, fundamentals: dict, market_cap: float | None) -> None:
+def _valuation_section(ticker: str, fundamentals: dict, history: dict, market_cap: float | None) -> None:
     with card(f"research-valuation-{ticker}"):
         show('<p class="sd-card-title">Valuation &amp; financial health</p>')
         show('<p class="sd-muted">Calculated from reported fundamentals above -- '
              "not an opinion on whether the stock is cheap or expensive.</p>")
-        ratios = valuation.compute_ratios(fundamentals, market_cap)
+        ratios = {**valuation.compute_growth_rates(history), **valuation.compute_ratios(fundamentals, market_cap)}
         if not ratios:
-            show('<p class="sd-muted">No valuation or financial-health ratios could be computed '
-                 "from the available fundamentals.</p>")
+            show('<p class="sd-muted">No valuation, growth, or financial-health ratios could be '
+                 "computed from the available fundamentals.</p>")
         else:
             by_category: dict[str, list[tuple[str, dict]]] = {}
             for key, info in ratios.items():
                 by_category.setdefault(info["category"], []).append((key, info))
-            for category in ("valuation", "profitability", "financial_health"):
+            for category in ("growth", "valuation", "profitability", "financial_health"):
                 items = by_category.get(category)
                 if not items:
                     continue
@@ -263,8 +304,17 @@ def render(conn, now: datetime) -> None:
     ticker = _resolve_ticker(conn)
     if ticker is None:
         return
-    overview = _overview_section(ticker)
-    _performance_section(ticker)
-    fundamentals = _fundamentals_section(ticker)
-    _valuation_section(ticker, fundamentals, overview.get("market_cap"))
+
+    top = st.columns(2)
+    with top[0]:
+        overview = _overview_section(ticker)
+    with top[1]:
+        _performance_section(ticker)
+
+    bottom = st.columns(2)
+    with bottom[0]:
+        fundamentals, history = _fundamentals_section(ticker)
+    with bottom[1]:
+        _valuation_section(ticker, fundamentals, history, overview.get("market_cap"))
+
     _notes_section(conn, ticker, now)
