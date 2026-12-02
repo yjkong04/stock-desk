@@ -194,3 +194,9 @@ def test_quarterly_only_passes_through_instant_balance_sheet_metrics_unfiltered(
     history = {"cash": [{"value": 50, "period_end": "2026-06-30", "form": "10-Q", "tag": "x", "start": None},
                         {"value": 55, "period_end": "2026-09-30", "form": "10-Q", "tag": "x", "start": None}]}
     assert edgar.quarterly_only(history) == history
+
+
+def test_is_quarterly_period():
+    assert edgar.is_quarterly_period(_flow(100, "2026-07-01", "2026-09-30")) is True
+    assert edgar.is_quarterly_period(_flow(400, "2025-10-01", "2026-09-30")) is False
+    assert edgar.is_quarterly_period({"period_end": "2026-09-30", "start": None}) is False

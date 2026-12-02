@@ -13,7 +13,7 @@ import streamlit as st
 
 from desk import clock, config, db, metrics, signals, valuation
 from desk.fetch import company, prices
-from desk.fetch.edgar import quarterly_only
+from desk.fetch.edgar import is_quarterly_period, quarterly_only
 from desk.ui import charts
 from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, show
 from desk.ui.pages.watchlist_page import LABELS, _edgar_client, fundamentals_rows
@@ -46,6 +46,17 @@ def last_moving_average(values: list[float], n: int) -> float | None:
         if v is not None:
             return v
     return None
+
+
+def apply_ttm(periods: list[dict]) -> list[dict]:
+    """Trailing-twelve-month view of a quarterly fundamentals series: each point becomes the sum
+    of itself and the preceding 3 quarters, cancelling out seasonal patterns (e.g. a holiday-
+    quarter revenue spike) that the raw quarterly series shows but a smoothed trend shouldn't.
+    Drops the first 3 points, which don't have a full trailing window yet -- never shows a
+    partial-window sum as if it were a real TTM figure."""
+    values = [p["value"] for p in periods]
+    ttm = metrics.trailing_sum(values, n=4)
+    return [{**p, "value": v} for p, v in zip(periods, ttm) if v is not None]
 
 
 def closes_for_return(rows: list[dict]) -> tuple[list[float], bool]:
@@ -226,8 +237,16 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
             options = {LABELS.get(key, key): key for key in trendable}
             choice = st.selectbox("Metric", list(options.keys()), key=f"trend-metric-{ticker}",
                                   label_visibility="collapsed")
-            st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(trendable[options[choice]])),
-                            use_container_width=True)
+            periods = trendable[options[choice]]
+            is_quarterly = all(is_quarterly_period(p) for p in periods)
+            ttm_eligible = is_quarterly and len(periods) >= 4
+            use_ttm = False
+            if ttm_eligible:
+                use_ttm = st.checkbox("Trailing twelve months (smooths seasonal quarters)",
+                                      key=f"ttm-{ticker}-{options[choice]}")
+            if use_ttm:
+                periods = apply_ttm(periods)
+            st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(periods)), use_container_width=True)
     return fundamentals, single_cadence
 
 

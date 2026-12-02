@@ -29,6 +29,22 @@ def test_last_moving_average_not_enough_history():
     assert r.last_moving_average(values, 50) is None
 
 
+def _period(value, end):
+    return {"value": value, "period_end": end, "form": "10-Q", "tag": "x", "start": "s"}
+
+
+def test_apply_ttm_drops_incomplete_windows_and_sums_the_rest():
+    periods = [_period(90, "2025-12-31"), _period(95, "2026-03-31"), _period(100, "2026-06-30"),
+              _period(105, "2026-09-30"), _period(110, "2026-12-31")]
+    ttm = r.apply_ttm(periods)
+    assert [p["value"] for p in ttm] == [390, 410]
+    assert [p["period_end"] for p in ttm] == ["2026-09-30", "2026-12-31"]
+
+
+def test_apply_ttm_empty_when_fewer_than_four_periods():
+    assert r.apply_ttm([_period(90, "2026-06-30"), _period(95, "2026-09-30")]) == []
+
+
 def test_relative_return_vs_benchmark_aligns_on_ticker_dates():
     ticker_rows = [{"date": "2026-01-01", "close": 100.0}, {"date": "2026-01-02", "close": 110.0}]
     benchmark_rows = [{"date": "2025-12-31", "close": 50.0}, {"date": "2026-01-01", "close": 200.0},

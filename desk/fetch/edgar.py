@@ -128,6 +128,15 @@ def _span_days(period: dict) -> int | None:
         return None
 
 
+def is_quarterly_period(period: dict) -> bool:
+    """True for a single-quarter (~91-day) duration fact. Lets a consumer (e.g. the Research
+    page's trailing-twelve-month toggle) tell a quarterly-cadence history() series apart from an
+    annual-cadence one or an instant (balance-sheet) one, using the same threshold quarterly_only
+    uses, rather than each caller picking its own magic number."""
+    span = _span_days(period)
+    return span is not None and span <= 100
+
+
 def quarterly_only(history: dict[str, list[dict]]) -> dict[str, list[dict]]:
     """Restrict a history() result to a single, consistent reporting cadence per metric.
 
@@ -148,7 +157,7 @@ def quarterly_only(history: dict[str, list[dict]]) -> dict[str, list[dict]]:
         if any(p.get("start") is None for p in periods):
             result[name] = periods
             continue
-        quarterly = [p for p in periods if (span := _span_days(p)) is not None and span <= 100]
+        quarterly = [p for p in periods if is_quarterly_period(p)]
         annual = [p for p in periods if (span := _span_days(p)) is not None and span > 300]
         if len(quarterly) >= 2:
             result[name] = quarterly

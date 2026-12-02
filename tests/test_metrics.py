@@ -20,3 +20,10 @@ def test_moving_average():
     assert metrics.moving_average([1, 2], 3) == [None, None]
     assert metrics.moving_average([], 3) == []
     assert metrics.moving_average([5, 5, 5], 1) == [5.0, 5.0, 5.0]
+
+
+def test_trailing_sum():
+    assert metrics.trailing_sum([10, 20, 30, 40, 50], n=4) == [None, None, None, 100, 140]
+    assert metrics.trailing_sum([1, 2], n=4) == [None, None]
+    assert metrics.trailing_sum([], n=4) == []
+    assert metrics.trailing_sum([5, 5, 5], n=1) == [5, 5, 5]
