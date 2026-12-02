@@ -44,16 +44,20 @@ when code was merely written.
   was added to smooth real seasonality once the mixing bug was fixed (`ca2ab7e`). See
   `docs/decisions/0004-historical-fundamentals.md`.
 
+- [x] **Composite investment-quality scoring** (PR #2, commit `b5904ac`): a CLAUDE.md §6
+  composite score across Growth/Profitability/Financial health/Valuation/Quantitative & risk —
+  `desk/scoring.py` scores each metric 0–100 via sector-relative percentile rank against
+  same-sector watchlist peers (falling back to a labeled absolute-threshold curve when fewer
+  than 2 peers have a usable value), never defaults a missing metric/category to 0, and
+  re-normalizes category weights around whatever's actually computable. Rendered as the first
+  card on the Research page. qa-reviewer caught a real bug before commit — growth-rate inputs
+  weren't filtered through `edgar.quarterly_only()`, the same quarter/annual-mixing bug fixed in
+  PR #1's trend chart, reintroduced via this new code path — fixed with a regression test. See
+  `docs/decisions/0005-composite-scoring.md`.
+
 ## In progress
 
-- [ ] **Composite investment-quality scoring** (`feature/composite-scoring` branch): a
-  CLAUDE.md §6 composite score across Growth/Profitability/Financial health/Valuation/
-  Quantitative & risk, built from data already in `desk/valuation.py`/`desk/signals.py`. Proposal
-  (category structure, weights, normalization approach) written up in
-  `docs/decisions/0005-composite-scoring.md` and awaiting sign-off before implementation —
-  CLAUDE.md's literal 6-category table isn't honestly implementable yet (no data backs a
-  "Business quality"/competitive-moat signal), so the doc proposes 5 categories instead and asks
-  for explicit confirmation rather than deciding unilaterally.
+- Nothing currently in progress.
 
 ## Pending (Phase 1 / early Phase 2)
 
@@ -82,18 +86,19 @@ when code was merely written.
 
 ## Recent commits
 
-- `233250a` — `feat(data): add YoY growth rates to the Research page's valuation section`
-- `fb2bf51` — `feat(ui): show a fundamentals trend chart on the Research page`
-- `b9455a6` — `feat(data): parse full fundamentals history, not just the latest value`
+- `b5904ac` — `feat: composite investment-quality score on the Research page`
+- `59b81c8` — `feat(data): parse historical fundamentals from SEC EDGAR` (PR #1, squash merge)
 - `fce8d6e` — `fix(ui): lay out Research page section cards two-by-two`
 - `26bedc1` — `feat(ui): add Research page for any US-listed ticker`
 - `8ab3156` — `feat(data): search SEC-registered US tickers by name or symbol`
 
 ## Next recommended task
 
-Verify the Research page against real tickers in a browser — the trend chart and growth rates
-are only covered by `streamlit.testing.v1.AppTest` tests with injected fake data (same
-verification gap noted for the rest of the Research page); nobody has confirmed what a real
-multi-year SEC filing history actually looks like rendered, or how it handles companies with
-sparse/irregular filing history. After that, Stock Discovery/Screening (CLAUDE.md §3A, Phase 4)
+Verify the Investment Score section against real tickers in a browser with a few same-sector
+watchlist tickers actually populated — the sector-adjusted-vs-fallback path is only covered by
+`AppTest`/unit tests with injected fake peers; nobody has confirmed the real peer-count/labeling
+behaves sensibly when the watchlist genuinely has 2+ tickers in the same real yfinance sector
+string. After that, a backtesting capability (score-at-date vs. realized forward return, the
+follow-up noted in decision 0005 for tuning category weights) or Stock Discovery/Screening
+(CLAUDE.md §3A, Phase 4)
 is the next unbuilt functional area.
