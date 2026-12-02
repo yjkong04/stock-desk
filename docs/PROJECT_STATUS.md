@@ -36,16 +36,24 @@ when code was merely written.
   free-text qualitative notes field persisted per ticker. Commit `26bedc1`. Built by
   data-engineer/financial-analyst/frontend-engineer subagents against interfaces fixed up front,
   reviewed by qa-reviewer before commit.
-- [x] **Historical fundamentals parsing** (`feature/historical-fundamentals` branch, PR #1):
-  `Edgar.history()` returns every reported periodic value per metric, not just the latest
-  (commit `b9455a6`); the Research page's Fundamentals section gained a trend chart with a
-  metric picker (`fb2bf51`); the Valuation section gained a "Growth" category with YoY
-  revenue/net-income growth rates, computed only when a reported period falls close enough to
-  one year earlier (`233250a`). See `docs/decisions/0004-historical-fundamentals.md`.
+- [x] **Historical fundamentals parsing** (PR #1, merged `59b81c8`): `Edgar.history()` returns
+  every reported periodic value per metric; the Research page's Fundamentals section gained a
+  trend chart and a "Growth" (YoY) category in Valuation; a real bug was caught by eyeballing
+  real AAPL/MSFT data in the browser — quarterly and full-fiscal-year totals were being mixed in
+  the same trend series (`edgar.quarterly_only`, `f842e5a`) — and a trailing-twelve-month toggle
+  was added to smooth real seasonality once the mixing bug was fixed (`ca2ab7e`). See
+  `docs/decisions/0004-historical-fundamentals.md`.
 
 ## In progress
 
-- Nothing currently in progress.
+- [ ] **Composite investment-quality scoring** (`feature/composite-scoring` branch): a
+  CLAUDE.md §6 composite score across Growth/Profitability/Financial health/Valuation/
+  Quantitative & risk, built from data already in `desk/valuation.py`/`desk/signals.py`. Proposal
+  (category structure, weights, normalization approach) written up in
+  `docs/decisions/0005-composite-scoring.md` and awaiting sign-off before implementation —
+  CLAUDE.md's literal 6-category table isn't honestly implementable yet (no data backs a
+  "Business quality"/competitive-moat signal), so the doc proposes 5 categories instead and asks
+  for explicit confirmation rather than deciding unilaterally.
 
 ## Pending (Phase 1 / early Phase 2)
 
