@@ -163,3 +163,34 @@ def test_search_empty_query_returns_nothing():
 
 def test_search_no_match():
     assert edgar.Edgar("ua", session=_search_session()).search("ZZZNOPE") == []
+
+
+def _flow(value, start, end):
+    return {"value": value, "period_end": end, "form": "10-Q", "tag": "x", "start": start}
+
+
+def test_quarterly_only_drops_annual_totals_that_cause_a_sawtooth():
+    # Three ~91-day quarters plus one ~365-day fiscal-year total (the pattern a 10-K reporting
+    # Q4-via-full-year actually produces) -- the annual point is ~4x a quarter and must be
+    # dropped so a trend chart doesn't show a misleading spike every fourth point.
+    history = {"revenue": [
+        _flow(90, "2025-10-01", "2025-12-31"),
+        _flow(95, "2026-01-01", "2026-03-31"),
+        _flow(100, "2026-04-01", "2026-06-30"),
+        _flow(400, "2025-10-01", "2026-09-30"),  # full fiscal year, ~365 days
+        _flow(105, "2026-07-01", "2026-09-30"),
+    ]}
+    result = edgar.quarterly_only(history)
+    assert [p["value"] for p in result["revenue"]] == [90, 95, 100, 105]
+
+
+def test_quarterly_only_falls_back_to_annual_when_fewer_than_two_quarters():
+    history = {"revenue": [_flow(380, "2024-10-01", "2025-09-30"), _flow(400, "2025-10-01", "2026-09-30")]}
+    result = edgar.quarterly_only(history)
+    assert [p["value"] for p in result["revenue"]] == [380, 400]
+
+
+def test_quarterly_only_passes_through_instant_balance_sheet_metrics_unfiltered():
+    history = {"cash": [{"value": 50, "period_end": "2026-06-30", "form": "10-Q", "tag": "x", "start": None},
+                        {"value": 55, "period_end": "2026-09-30", "form": "10-Q", "tag": "x", "start": None}]}
+    assert edgar.quarterly_only(history) == history

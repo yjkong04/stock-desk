@@ -13,6 +13,7 @@ import streamlit as st
 
 from desk import clock, config, db, metrics, signals, valuation
 from desk.fetch import company, prices
+from desk.fetch.edgar import quarterly_only
 from desk.ui import charts
 from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, show
 from desk.ui.pages.watchlist_page import LABELS, _edgar_client, fundamentals_rows
@@ -198,8 +199,10 @@ def _fundamentals_history(ticker: str) -> dict:
 
 
 def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
-    """Returns (fundamentals_latest_snapshot, full_history) -- the valuation section needs the
-    full history too, to compute growth rates, not just the latest row."""
+    """Returns (fundamentals_latest_snapshot, single_cadence_history) -- the latest snapshot uses
+    whatever was most recently reported (same as before trend charts existed), but the trend
+    chart and the valuation section's growth rates use quarterly_only()'s single-cadence series,
+    never mixing quarterly and full-fiscal-year figures in one comparison."""
     with card(f"research-fundamentals-{ticker}"):
         show('<p class="sd-card-title">Fundamentals &middot; Reported (SEC filings)</p>')
         history = _fundamentals_history(ticker)
@@ -208,13 +211,14 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
             return {}, {}
         fundamentals = {key: periods[-1] for key, periods in history.items()}
         rows = fundamentals_rows(fundamentals)
+        single_cadence = quarterly_only(history)
         if not rows:
             show('<p class="sd-muted">No reported fundamentals found for this ticker.</p>')
-            return fundamentals, history
+            return fundamentals, single_cadence
         show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {esc(label)} '
                      f'<span class="sd-muted">&middot; {esc(asof)}</span></p>' for label, v, asof in rows))
 
-        trendable = {key: periods for key, periods in history.items() if len(periods) >= 2}
+        trendable = {key: periods for key, periods in single_cadence.items() if len(periods) >= 2}
         show('<p class="sd-label">Trend</p>')
         if not trendable:
             show('<p class="sd-muted">Not enough historical data points yet for a trend chart.</p>')
@@ -224,7 +228,7 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
                                   label_visibility="collapsed")
             st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(trendable[options[choice]])),
                             use_container_width=True)
-    return fundamentals, history
+    return fundamentals, single_cadence
 
 
 _PERCENT_RATIOS = {"net_margin", "operating_cash_flow_margin", "liabilities_to_assets",

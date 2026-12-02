@@ -118,6 +118,45 @@ class Edgar:
         return result
 
 
+def _span_days(period: dict) -> int | None:
+    start = period.get("start")
+    if not start:
+        return None
+    try:
+        return (date.fromisoformat(period["period_end"]) - date.fromisoformat(start)).days
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def quarterly_only(history: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """Restrict a history() result to a single, consistent reporting cadence per metric.
+
+    SEC filers generally don't file a standalone Q4 10-Q -- Q4 only ever shows up folded into
+    the 10-K's full fiscal-year total. That means history() legitimately contains both ~91-day
+    quarterly facts (from 10-Qs) and ~365-day full-year facts (from 10-Ks) in the same series,
+    at different period_end dates, with nothing to dedupe them against each other. A trend chart
+    or YoY growth calculation that naively uses the combined series mixes bases -- a ~4x-larger
+    annual total next to three quarters a quarter of its size -- producing a misleading sawtooth
+    that looks like real volatility but isn't.
+
+    Prefers the quarterly series when there are at least 2 such points (enough for a trend);
+    otherwise falls back to the annual-only series. Balance-sheet ("instant", no start date)
+    metrics like cash/debt/assets/liabilities have no such ambiguity and pass through unfiltered.
+    """
+    result: dict[str, list[dict]] = {}
+    for name, periods in history.items():
+        if any(p.get("start") is None for p in periods):
+            result[name] = periods
+            continue
+        quarterly = [p for p in periods if (span := _span_days(p)) is not None and span <= 100]
+        annual = [p for p in periods if (span := _span_days(p)) is not None and span > 300]
+        if len(quarterly) >= 2:
+            result[name] = quarterly
+        elif annual:
+            result[name] = annual
+    return result
+
+
 def _fact_key(u: dict) -> tuple[str, str, str]:
     # Same period end: a 10-Q reports both a quarter and a year-to-date value. The later start is the shorter span.
     # Instant facts (cash, assets) have no start, so they sort as "".
