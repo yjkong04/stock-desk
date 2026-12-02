@@ -1,3 +1,5 @@
+import pytest
+
 from desk import valuation
 
 
@@ -74,3 +76,44 @@ def test_missing_ratio_reasons_covers_claude_md_valuation_gaps():
                 "ev_to_ebitda", "price_to_free_cash_flow"):
         assert key in reasons
         assert isinstance(reasons[key], str) and reasons[key]
+
+
+def test_growth_rate_computed_from_period_one_year_earlier():
+    history = {"revenue": [_fact(80, "2025-09-30"), _fact(100, "2026-09-30")]}
+    result = valuation.compute_growth_rates(history)
+    assert result["revenue_yoy_growth"] == {"value": 0.25, "label": "Revenue growth (YoY)",
+                                            "category": "growth", "as_of": "2026-09-30", "inputs": ["revenue"]}
+
+
+def test_growth_rate_absent_when_no_period_close_to_one_year_prior():
+    # only a quarter ago, not a year -- no YoY comparison should be fabricated
+    history = {"revenue": [_fact(90, "2026-06-30"), _fact(100, "2026-09-30")]}
+    assert valuation.compute_growth_rates(history) == {}
+
+
+def test_growth_rate_absent_when_only_one_period_reported():
+    assert valuation.compute_growth_rates({"revenue": [_fact(100)]}) == {}
+
+
+def test_growth_rate_absent_when_prior_value_is_zero():
+    history = {"revenue": [_fact(0, "2025-09-30"), _fact(100, "2026-09-30")]}
+    assert valuation.compute_growth_rates(history) == {}
+
+
+def test_growth_rate_negative_base_uses_absolute_value_for_sign():
+    # net income improves from a loss of -100 to a smaller loss of -50: a real improvement,
+    # so growth should read positive, not negative.
+    history = {"net_income": [_fact(-100, "2025-09-30"), _fact(-50, "2026-09-30")]}
+    result = valuation.compute_growth_rates(history)
+    assert result["net_income_yoy_growth"]["value"] == 0.5
+
+
+def test_growth_rate_picks_closest_period_within_tolerance():
+    # two candidate prior periods near the one-year mark; the closer one (within tolerance) wins
+    history = {"revenue": [_fact(70, "2025-08-01"), _fact(80, "2025-09-20"), _fact(100, "2026-09-30")]}
+    result = valuation.compute_growth_rates(history)
+    assert result["revenue_yoy_growth"]["value"] == pytest.approx(100 / 80 - 1)
+
+
+def test_growth_rates_empty_history_returns_empty_dict():
+    assert valuation.compute_growth_rates({}) == {}

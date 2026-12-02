@@ -84,7 +84,8 @@ class FakeEdgar:
 
     def history(self, ticker):
         return {
-            "revenue": [{"value": 900_000.0, "period_end": "2026-06-30", "form": "10-Q", "tag": "Revenues"},
+            "revenue": [{"value": 800_000.0, "period_end": "2025-09-30", "form": "10-Q", "tag": "Revenues"},
+                       {"value": 900_000.0, "period_end": "2026-06-30", "form": "10-Q", "tag": "Revenues"},
                        {"value": 1_000_000.0, "period_end": "2026-09-30", "form": "10-Q", "tag": "Revenues"}],
             "net_income": [{"value": 100_000.0, "period_end": "2026-09-30", "form": "10-Q", "tag": "NetIncomeLoss"}],
         }
@@ -142,6 +143,7 @@ def test_research_page_renders_for_valid_ticker_with_full_data(tmp_path, monkeyp
     assert any("Company overview" in t for t in texts)
     assert any("Trend" in t for t in texts)
     assert not any("Not enough historical data points" in t for t in texts)
+    assert any("Revenue growth" in t for t in texts)
     assert any("Fake Co" in t for t in texts)
 
 

@@ -197,18 +197,20 @@ def _fundamentals_history(ticker: str) -> dict:
         return {}
 
 
-def _fundamentals_section(ticker: str) -> dict:
+def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
+    """Returns (fundamentals_latest_snapshot, full_history) -- the valuation section needs the
+    full history too, to compute growth rates, not just the latest row."""
     with card(f"research-fundamentals-{ticker}"):
         show('<p class="sd-card-title">Fundamentals &middot; Reported (SEC filings)</p>')
         history = _fundamentals_history(ticker)
         if not history:
             show('<p class="sd-muted">Fundamentals unavailable.</p>')
-            return {}
+            return {}, {}
         fundamentals = {key: periods[-1] for key, periods in history.items()}
         rows = fundamentals_rows(fundamentals)
         if not rows:
             show('<p class="sd-muted">No reported fundamentals found for this ticker.</p>')
-            return fundamentals
+            return fundamentals, history
         show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {esc(label)} '
                      f'<span class="sd-muted">&middot; {esc(asof)}</span></p>' for label, v, asof in rows))
 
@@ -222,11 +224,12 @@ def _fundamentals_section(ticker: str) -> dict:
                                   label_visibility="collapsed")
             st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(trendable[options[choice]])),
                             use_container_width=True)
-    return fundamentals
+    return fundamentals, history
 
 
-_PERCENT_RATIOS = {"net_margin", "operating_cash_flow_margin", "liabilities_to_assets"}
-_CATEGORY_TITLES = {"valuation": "Valuation", "profitability": "Profitability",
+_PERCENT_RATIOS = {"net_margin", "operating_cash_flow_margin", "liabilities_to_assets",
+                   "revenue_yoy_growth", "net_income_yoy_growth"}
+_CATEGORY_TITLES = {"growth": "Growth", "valuation": "Valuation", "profitability": "Profitability",
                     "financial_health": "Financial health"}
 
 
@@ -234,20 +237,20 @@ def format_ratio_value(key: str, value: float) -> str:
     return fmt_pct(value) if key in _PERCENT_RATIOS else f"{value:.2f}x"
 
 
-def _valuation_section(ticker: str, fundamentals: dict, market_cap: float | None) -> None:
+def _valuation_section(ticker: str, fundamentals: dict, history: dict, market_cap: float | None) -> None:
     with card(f"research-valuation-{ticker}"):
         show('<p class="sd-card-title">Valuation &amp; financial health</p>')
         show('<p class="sd-muted">Calculated from reported fundamentals above -- '
              "not an opinion on whether the stock is cheap or expensive.</p>")
-        ratios = valuation.compute_ratios(fundamentals, market_cap)
+        ratios = {**valuation.compute_growth_rates(history), **valuation.compute_ratios(fundamentals, market_cap)}
         if not ratios:
-            show('<p class="sd-muted">No valuation or financial-health ratios could be computed '
-                 "from the available fundamentals.</p>")
+            show('<p class="sd-muted">No valuation, growth, or financial-health ratios could be '
+                 "computed from the available fundamentals.</p>")
         else:
             by_category: dict[str, list[tuple[str, dict]]] = {}
             for key, info in ratios.items():
                 by_category.setdefault(info["category"], []).append((key, info))
-            for category in ("valuation", "profitability", "financial_health"):
+            for category in ("growth", "valuation", "profitability", "financial_health"):
                 items = by_category.get(category)
                 if not items:
                     continue
@@ -287,8 +290,8 @@ def render(conn, now: datetime) -> None:
 
     bottom = st.columns(2)
     with bottom[0]:
-        fundamentals = _fundamentals_section(ticker)
+        fundamentals, history = _fundamentals_section(ticker)
     with bottom[1]:
-        _valuation_section(ticker, fundamentals, overview.get("market_cap"))
+        _valuation_section(ticker, fundamentals, history, overview.get("market_cap"))
 
     _notes_section(conn, ticker, now)

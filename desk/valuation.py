@@ -20,6 +20,61 @@ for traceability back to the raw reported figures.
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
+
+YOY_TOLERANCE_DAYS = 45
+_GROWTH_METRICS = {"revenue": "Revenue growth (YoY)", "net_income": "Net income growth (YoY)"}
+
+
+def _nearest_period(periods: list[dict], target: date, tolerance_days: int = YOY_TOLERANCE_DAYS) -> dict | None:
+    """The period whose period_end falls closest to `target`, within `tolerance_days` -- or None
+    if nothing in `periods` is close enough. Guards against matching the wrong fiscal quarter
+    when periods aren't exactly a year apart (irregular filing cadences, fiscal year changes)."""
+    best, best_diff = None, None
+    for p in periods:
+        try:
+            end = date.fromisoformat(p["period_end"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        diff = abs((end - target).days)
+        if diff <= tolerance_days and (best_diff is None or diff < best_diff):
+            best, best_diff = p, diff
+    return best
+
+
+def compute_growth_rates(history: dict[str, list[dict]]) -> dict[str, dict]:
+    """Year-over-year growth for metrics with a reported period close to one year before the
+    latest one (within YOY_TOLERANCE_DAYS). Growth off a negative prior-period base divides by
+    the base's absolute value so the sign still reflects improvement vs. deterioration (e.g.
+    net income moving from -100 to -50 is +50%, not -50%). Never fabricates a comparison when no
+    sufficiently-close prior-year period exists -- the metric is simply absent from the result."""
+    result: dict[str, dict] = {}
+    for key, label in _GROWTH_METRICS.items():
+        periods = history.get(key)
+        if not periods or len(periods) < 2:
+            continue
+        latest = periods[-1]
+        try:
+            latest_end = date.fromisoformat(latest["period_end"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        prior = _nearest_period(periods[:-1], latest_end - timedelta(days=365))
+        if prior is None:
+            continue
+        prior_value, latest_value = prior.get("value"), latest.get("value")
+        if not isinstance(prior_value, (int, float)) or isinstance(prior_value, bool) or prior_value == 0:
+            continue
+        if not isinstance(latest_value, (int, float)) or isinstance(latest_value, bool):
+            continue
+        result[f"{key}_yoy_growth"] = {
+            "value": round((latest_value - prior_value) / abs(prior_value), 4),
+            "label": label,
+            "category": "growth",
+            "as_of": latest["period_end"],
+            "inputs": [key],
+        }
+    return result
+
 
 def _fact_value(fundamentals: dict, key: str) -> float | None:
     """Return the numeric value for a fundamentals key, or None if the key
