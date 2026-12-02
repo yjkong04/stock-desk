@@ -8,8 +8,9 @@ does not appear in the output dict.
 Inputs come from two independently-sourced places:
 - `fundamentals`: the dict returned by desk.fetch.edgar.Edgar.fundamentals(),
   keyed by revenue/net_income/operating_cash_flow/cash/long_term_debt/
-  total_assets/total_liabilities, each a {"value", "period_end", "form",
-  "tag", "start"} dict (any key may be absent).
+  total_assets/total_liabilities/stockholders_equity/capital_expenditures,
+  each a {"value", "period_end", "form", "tag", "start"} dict (any key may
+  be absent).
 - `market_cap`: a float from the company overview, or None if unavailable.
 
 Each computed ratio also carries its `category` (matching CLAUDE.md section
@@ -160,39 +161,64 @@ def compute_ratios(fundamentals: dict, market_cap: float | None) -> dict[str, di
             "inputs": ["total_liabilities", "total_assets"],
         }
 
+    stockholders_equity = _fact_value(fundamentals, "stockholders_equity")
+    capital_expenditures = _fact_value(fundamentals, "capital_expenditures")
+
+    # P/E = market_cap / net_income directly, per docs/decisions/0007 -- market_cap already
+    # encodes price x shares, so this is algebraically equivalent to (price per share) / EPS
+    # without needing shares outstanding as an intermediate (and without fetching the dei
+    # namespace that would require). A loss-making company (net_income <= 0) has no meaningful
+    # P/E, so it's skipped rather than shown as negative or near-infinite.
+    if market_cap is not None and market_cap > 0 and net_income is not None and net_income > 0:
+        result["price_to_earnings"] = {
+            "value": round(market_cap / net_income, 4),
+            "label": "Price/Earnings",
+            "category": "valuation",
+            "as_of": _period_end(fundamentals, "net_income"),
+            "inputs": ["market_cap", "net_income"],
+        }
+
+    # P/B needs positive reported stockholders' equity.
+    if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity > 0:
+        result["price_to_book"] = {
+            "value": round(market_cap / stockholders_equity, 4),
+            "label": "Price/Book",
+            "category": "valuation",
+            "as_of": _period_end(fundamentals, "stockholders_equity"),
+            "inputs": ["market_cap", "stockholders_equity"],
+        }
+
+    # P/FCF: free cash flow = operating cash flow - capex. Only meaningful when positive --
+    # a company burning cash has no meaningful "price per dollar of free cash flow."
+    if (market_cap is not None and market_cap > 0 and operating_cash_flow is not None
+            and capital_expenditures is not None):
+        free_cash_flow = operating_cash_flow - capital_expenditures
+        if free_cash_flow > 0:
+            result["price_to_free_cash_flow"] = {
+                "value": round(market_cap / free_cash_flow, 4),
+                "label": "Price/Free cash flow",
+                "category": "valuation",
+                "as_of": _period_end(fundamentals, "operating_cash_flow"),
+                "inputs": ["market_cap", "operating_cash_flow", "capital_expenditures"],
+            }
+
     return result
 
 
 def missing_ratio_reasons() -> dict[str, str]:
-    """Textbook ratios from CLAUDE.md section 3B's Valuation list that this
-    codebase cannot currently compute, and why -- surfaced to the UI per
-    CLAUDE.md sections 8 and 10 so the gap is explained rather than hidden."""
+    """Textbook ratios from CLAUDE.md section 3B's Valuation list that this codebase still
+    cannot compute, and why -- surfaced to the UI per CLAUDE.md sections 8 and 10 so the gap is
+    explained rather than hidden. P/E, P/B, and P/FCF were unlocked by
+    docs/decisions/0007-expanded-fundamentals-coverage.md and are no longer listed here."""
     return {
-        "price_to_earnings": (
-            "Needs EPS or shares outstanding to turn net income into a "
-            "per-share figure (or market_cap / net_income directly) -- "
-            "shares outstanding is not currently fetched from any data source."
-        ),
         "forward_price_to_earnings": (
             "Needs analyst forward-earnings estimates, which no integrated "
             "data source currently provides."
-        ),
-        "price_to_book": (
-            "Needs shareholders' equity (total_assets minus total_liabilities "
-            "is a rough proxy, but a dedicated StockholdersEquity fact isn't "
-            "fetched) and shares outstanding or market_cap paired with equity; "
-            "not currently available."
         ),
         "ev_to_ebitda": (
             "Needs enterprise value (market cap + total debt - cash, where "
             "total debt should include short-term debt we don't fetch) and "
             "EBITDA (operating income plus depreciation and amortization, "
             "neither of which is fetched) -- not currently computable."
-        ),
-        "price_to_free_cash_flow": (
-            "Needs free cash flow (operating cash flow minus capital "
-            "expenditures). Capital expenditures are not currently fetched "
-            "from any data source, so free cash flow -- and this ratio -- "
-            "cannot be computed."
         ),
     }

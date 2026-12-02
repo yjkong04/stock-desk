@@ -200,3 +200,14 @@ def test_is_quarterly_period():
     assert edgar.is_quarterly_period(_flow(100, "2026-07-01", "2026-09-30")) is True
     assert edgar.is_quarterly_period(_flow(400, "2025-10-01", "2026-09-30")) is False
     assert edgar.is_quarterly_period({"period_end": "2026-09-30", "start": None}) is False
+
+
+def test_fundamentals_includes_stockholders_equity_and_capex():
+    f = edgar.Edgar("ua", session=_facts_session({
+        "StockholdersEquity": {"units": {"USD": [
+            {"val": 500, "end": "2026-09-30", "form": "10-Q"}]}},
+        "PaymentsToAcquirePropertyPlantAndEquipment": {"units": {"USD": [
+            {"val": 30, "start": "2026-07-01", "end": "2026-09-30", "form": "10-Q"}]}},
+    })).fundamentals("AAPL")
+    assert f["stockholders_equity"]["value"] == 500
+    assert f["capital_expenditures"]["value"] == 30

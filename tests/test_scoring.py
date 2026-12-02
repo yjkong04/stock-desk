@@ -183,3 +183,24 @@ def test_compute_score_empty_company_metrics():
 
     # All five categories still present as keys even though none scored.
     assert set(result["categories"].keys()) == set(scoring.CATEGORY_METRICS.keys())
+
+
+def test_pe_pb_pfcf_wired_consistently_into_valuation_category():
+    for key in ("price_to_earnings", "price_to_book", "price_to_free_cash_flow"):
+        assert key in scoring.CATEGORY_METRICS["valuation"]
+        assert key in scoring.METRIC_DIRECTION
+        assert scoring.METRIC_DIRECTION[key] is False  # lower is cheaper/better, like price_to_sales
+        assert key in scoring.THRESHOLD_BREAKPOINTS
+
+
+def test_compute_score_scores_new_valuation_ratios_via_threshold_fallback():
+    company_metrics = {"price_to_earnings": 15.0, "price_to_book": 2.0, "price_to_free_cash_flow": 18.0}
+    result = scoring.compute_score(company_metrics, {})
+    valuation = result["categories"]["valuation"]["metrics"]
+    assert valuation["price_to_earnings"]["sector_adjusted"] is False
+    assert valuation["price_to_earnings"]["score"] == scoring.threshold_score(
+        15.0, scoring.THRESHOLD_BREAKPOINTS["price_to_earnings"], False)
+    assert valuation["price_to_book"]["score"] == scoring.threshold_score(
+        2.0, scoring.THRESHOLD_BREAKPOINTS["price_to_book"], False)
+    assert valuation["price_to_free_cash_flow"]["score"] == scoring.threshold_score(
+        18.0, scoring.THRESHOLD_BREAKPOINTS["price_to_free_cash_flow"], False)
