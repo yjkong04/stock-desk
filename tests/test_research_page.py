@@ -80,8 +80,14 @@ class FakeEdgar:
         return []
 
     def fundamentals(self, ticker):
-        return {"revenue": {"value": 1_000_000.0, "period_end": "2026-09-30", "form": "10-Q"},
-                "net_income": {"value": 100_000.0, "period_end": "2026-09-30", "form": "10-Q"}}
+        return {key: periods[-1] for key, periods in self.history(ticker).items()}
+
+    def history(self, ticker):
+        return {
+            "revenue": [{"value": 900_000.0, "period_end": "2026-06-30", "form": "10-Q", "tag": "Revenues"},
+                       {"value": 1_000_000.0, "period_end": "2026-09-30", "form": "10-Q", "tag": "Revenues"}],
+            "net_income": [{"value": 100_000.0, "period_end": "2026-09-30", "form": "10-Q", "tag": "NetIncomeLoss"}],
+        }
 
 
 def _paths(tmp_path, monkeypatch):
@@ -134,6 +140,8 @@ def test_research_page_renders_for_valid_ticker_with_full_data(tmp_path, monkeyp
     assert not at.exception
     texts = [m.value for m in at.markdown]
     assert any("Company overview" in t for t in texts)
+    assert any("Trend" in t for t in texts)
+    assert not any("Not enough historical data points" in t for t in texts)
     assert any("Fake Co" in t for t in texts)
 
 

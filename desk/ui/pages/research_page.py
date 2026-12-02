@@ -15,7 +15,7 @@ from desk import clock, config, db, metrics, signals, valuation
 from desk.fetch import company, prices
 from desk.ui import charts
 from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, show
-from desk.ui.pages.watchlist_page import _edgar_client, fundamentals_rows
+from desk.ui.pages.watchlist_page import LABELS, _edgar_client, fundamentals_rows
 
 MAX_DESCRIPTION_CHARS = 300
 
@@ -184,29 +184,44 @@ def _performance_section(ticker: str) -> list[dict]:
     return rows
 
 
-def _fundamentals_data(ticker: str) -> dict | None:
+@st.cache_data(ttl=3600, show_spinner=False)
+def _fundamentals_history(ticker: str) -> dict:
+    """Every reported value per metric (oldest to newest) -- fetched once per ticker and reused
+    for both the latest-snapshot rows and the trend chart below, rather than hitting SEC twice."""
     client = _edgar_client()
     if client is None:
-        return None
+        return {}
     try:
-        return client.fundamentals(ticker)
+        return client.history(ticker)
     except Exception:
-        return None
+        return {}
 
 
 def _fundamentals_section(ticker: str) -> dict:
     with card(f"research-fundamentals-{ticker}"):
         show('<p class="sd-card-title">Fundamentals &middot; Reported (SEC filings)</p>')
-        fundamentals = _fundamentals_data(ticker)
-        if fundamentals is None:
+        history = _fundamentals_history(ticker)
+        if not history:
             show('<p class="sd-muted">Fundamentals unavailable.</p>')
             return {}
+        fundamentals = {key: periods[-1] for key, periods in history.items()}
         rows = fundamentals_rows(fundamentals)
         if not rows:
             show('<p class="sd-muted">No reported fundamentals found for this ticker.</p>')
             return fundamentals
         show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {esc(label)} '
                      f'<span class="sd-muted">&middot; {esc(asof)}</span></p>' for label, v, asof in rows))
+
+        trendable = {key: periods for key, periods in history.items() if len(periods) >= 2}
+        show('<p class="sd-label">Trend</p>')
+        if not trendable:
+            show('<p class="sd-muted">Not enough historical data points yet for a trend chart.</p>')
+        else:
+            options = {LABELS.get(key, key): key for key in trendable}
+            choice = st.selectbox("Metric", list(options.keys()), key=f"trend-metric-{ticker}",
+                                  label_visibility="collapsed")
+            st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(trendable[options[choice]])),
+                            use_container_width=True)
     return fundamentals
 
 
