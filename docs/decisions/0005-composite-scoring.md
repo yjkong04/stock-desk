@@ -1,8 +1,7 @@
 # 0005 — Composite investment-quality scoring framework
 
-**Status**: Proposed. Needs explicit sign-off on category structure and weights before
-implementation starts (`CLAUDE.md` §15.9: financial modeling methodology is a "discuss before
-building" decision, not a routine one).
+**Status**: Accepted. Resolved per user sign-off (see "Decisions" below) — ready for
+implementation.
 
 ## Context
 
@@ -75,36 +74,53 @@ A visible, permanent note: **this is a quantitative proxy for business quality, 
 replacement for judgment about competitive position** — the Research Notes field remains where
 that judgment lives.
 
-## Normalization: the harder problem
+## Decisions
 
-Raw metrics aren't comparable (a 15% net margin and a 2.5x Price/Sales aren't on the same scale).
-Turning each into a 0–100 subscore needs a mapping function per metric.
+1. **Weights**: keep the 5-category, equal-20%-weight structure as the v1 default. The user wants
+   these tunable over time against realized performance ("tweak them as you test out if
+   stock-desk performs better than SPY") rather than fixed forever — that's a backtesting
+   capability this codebase doesn't have yet (nothing currently ties the *score* to a forward
+   return the way `desk/scorecard.py::calibration_score` already does for the paper-trading
+   analyst's proposals). Tracked as a explicit follow-up below, not built in this PR. Weights live
+   in `desk/config.py` as a plain dict either way, so adjusting them later is a one-line change.
 
-**Proposed v1 approach**: hand-picked absolute thresholds per metric (documented, defensible
-reference points — e.g. net margin: 0% → 0 pts, 10% → 50 pts, 25%+ → 100 pts, linear between
-points), not sector-relative percentile ranking. This is explicitly a limitation, not a hidden
-assumption: `CLAUDE.md` §6 requires "account for sector differences" and "distinguish absolute
-from industry-relative metrics," and this codebase has no peer/sector dataset yet (Stock
-Discovery/Screening, CLAUDE.md §3A, doesn't exist — that's what would eventually supply sector
-peers to rank against). Every subscore displayed must say "absolute threshold, not
-sector-adjusted" next to it, not bury that caveat in a tooltip.
+2. **Normalization: sector-adjusted, not absolute thresholds.** Every metric is scored as a
+   percentile rank against a peer group in the same sector, not against a fixed universal
+   threshold.
+
+   **Peer group source**: tickers already persisted in the local watchlist
+   (`db.active_watchlist`) — the only bounded, real, locally-available ticker set this app
+   has. ("Researched" tickers that aren't on the watchlist are never persisted anywhere —
+   the Research page fetches them live and only Streamlit's in-process cache remembers them
+   until the process restarts — so they can't reliably serve as peers across sessions.) For
+   each watchlist ticker in the *same sector* as the ticker being scored (sector from
+   `company.overview()["sector"]`), reuse the Research page's already-cached `_overview`/
+   `_fundamentals_history` calls to get that peer's metrics — no new fetch machinery, no new
+   rate-limit exposure beyond what viewing the Research page already causes.
+
+   **Thin-peer fallback**: when fewer than `MIN_SECTOR_PEERS` (2) same-sector peers have a
+   usable value for a given metric, that one metric falls back to a hand-picked absolute
+   threshold (the original v1 proposal, kept only as a fallback) — and is visibly labeled
+   "generic benchmark — not enough sector peers tracked yet" rather than silently presented as
+   if it were a real sector comparison. This fallback is per-metric, not per-category, since
+   peer coverage can vary metric-by-metric (a peer might have margins but not debt figures).
+
+3. **Missing metrics**: a metric with no computable value (for either the scored company or a
+   would-be peer comparison) is dropped from its category, and the category's weight
+   re-normalizes across whatever metrics are actually present — never scored as 0. If an entire
+   category has zero computable metrics for a given ticker, that category is excluded from the
+   composite the same way, with the other categories' weights re-normalizing to fill the gap.
 
 ## Explicitly out of scope for v1
 
-- Sector/industry-relative normalization (needs a peer dataset that doesn't exist yet).
+- A real sector/index peer universe (S&P 500-by-sector or similar) — the watchlist-as-peer-group
+  approach above is a deliberately scoped-down substitute for now; revisit once Stock
+  Discovery/Screening (CLAUDE.md §3A) exists and actually builds a ticker universe.
 - A true "Business quality"/moat category (needs data this codebase doesn't have and may never
   have in structured form — this is inherently a qualitative judgment).
 - Using the score to drive or gate any trade proposal — this is a research/display feature only,
   completely separate from the nightly paper-trading analyst's proposal logic.
-
-## Open questions for sign-off before implementation
-
-1. Is the 5-category, equal-weight structure above acceptable, or should weights be uneven (and
-   if so, what, and why)?
-2. Is hand-picked absolute-threshold normalization (clearly labeled as not sector-adjusted)
-   acceptable for v1, or should this wait until sector-relative data exists?
-3. Where should missing metrics within a category reduce that category's weight (e.g. a company
-   missing `cash_to_debt` because it reports zero long-term debt) vs. reduce its subscore to 0?
-   Proposed: reduce the category's effective weight (re-normalize across whatever metrics are
-   actually present) rather than penalize a company for a metric that's genuinely inapplicable —
-   consistent with "never silently substitute missing values," applied to the scoring layer too.
+- Backtesting the score against forward returns to validate/tune weights — a real follow-up
+  (per decision 1 above), not built here. Would need to persist scores with their as-of date and
+  compare against each ticker's subsequent return, the same way `outcomes`/`calibration_score`
+  already does for paper-trading proposals.
