@@ -363,9 +363,10 @@ def format_ratio_value(key: str, value: float) -> str:
 
 # Score-section metrics not covered by `_PERCENT_RATIOS`/`format_ratio_value` above
 # (those two were defined for the Valuation & financial health section's narrower
-# metric set). `price_to_sales` and `cash_to_debt` are genuine multiples ("x");
-# everything else `desk/scoring.py` scores is a percentage-like figure.
-_SCORE_RATIO_MULTIPLES = {"price_to_sales", "cash_to_debt"}
+# metric set). These are all genuine multiples ("x"); everything else `desk/scoring.py`
+# scores is a percentage-like figure.
+_SCORE_RATIO_MULTIPLES = {"price_to_sales", "cash_to_debt", "price_to_earnings",
+                          "price_to_book", "price_to_free_cash_flow"}
 
 
 def format_score_metric_value(key: str, value: float) -> str:
