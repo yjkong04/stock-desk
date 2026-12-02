@@ -1,6 +1,6 @@
 # 0004 — Parse historical (not just latest) fundamentals from SEC EDGAR
 
-**Status**: Proposed.
+**Status**: Accepted and implemented.
 
 ## Context
 
@@ -15,30 +15,35 @@ metric to show — a trend chart isn't possible yet.
 
 ## Decision
 
-Extend `Edgar.fundamentals()` (or add a parallel method, naming TBD during implementation) to
-return the full history of periodic values per tag, not just the latest one, while preserving
-the existing single-latest-value behavior for any current caller that depends on it (the nightly
-analyst bundle, `desk/fetch/bundle.py`). The exact shape is an implementation decision, not a
-pre-committed one — likely a `history()` method returning `{metric: [{"value", "period_end",
-"form", "start"}, ...]}` sorted chronologically, reusing the same `FACT_TAGS` mapping and
-periodic-vs-instant/quarter-vs-YTD disambiguation logic (`_fact_key`) already proven correct for
-the latest-value case.
+Added `Edgar.history(ticker) -> dict[str, list[dict]]`, returning every reported periodic value
+per metric oldest-to-newest. `Edgar.fundamentals()` is now a thin view over `history()` (its
+latest entry per metric), so both share one source of truth — the existing latest-value tests
+pass unchanged, confirming the refactor is behavior-preserving. `_fact_key`'s quarter-vs-YTD and
+cross-tag disambiguation generalizes from "pick the single best across the whole series" to
+"dedupe per `period_end`, keep every distinct period" (`commit b9455a6`).
+
+The Research page's Fundamentals section gained a trend chart with a metric picker
+(`desk/ui/charts.py::fundamentals_trend_chart`, `commit fb2bf51`), and a new "Growth" category
+of YoY growth rates (`desk/valuation.py::compute_growth_rates`, `commit 233250a`) — the latter
+was originally scoped as a follow-up decision but folded into this same change per request rather
+than deferred to a separate PR.
 
 ## Scope of this change
 
-- `desk/fetch/edgar.py`: historical parsing, same data source, no new provider.
-- `desk/ui/pages/research_page.py`: a trend chart (or small multi-point display) per fundamentals
-  metric in the Fundamentals section, reusing `desk/ui/charts.py`'s existing styling.
-- Possibly `desk/valuation.py`: once multi-period history exists, a trailing growth rate (e.g.
-  YoY revenue growth) becomes computable — left as a follow-up decision once the data layer
-  lands, not committed here.
+- `desk/fetch/edgar.py`: historical parsing (`history()`), same data source, no new provider.
+- `desk/ui/pages/research_page.py`: a trend chart per fundamentals metric in the Fundamentals
+  section, reusing `desk/ui/charts.py`'s existing styling; a new Growth ratio category in the
+  Valuation & financial health section.
+- `desk/valuation.py`: `compute_growth_rates()` — YoY revenue/net-income growth, computed only
+  when a reported period falls close enough (within 45 days) to one year before the latest one;
+  never fabricates a comparison otherwise.
 
 ## Explicitly out of scope
 
 - No new data provider.
 - No change to the nightly batch job's existing latest-value usage in `desk/fetch/bundle.py`
-  unless a real need for history there emerges.
-- No valuation ratio changes beyond what's listed above as a possible follow-up.
+  (it still calls `fundamentals()`, unaffected by the refactor).
+- No further valuation ratio changes beyond YoY revenue/net-income growth.
 
 ## Consequences
 
