@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import logging
 from datetime import date, timedelta
+from typing import Protocol
 
 import pandas as pd
 import requests
@@ -14,6 +15,24 @@ import requests
 STOOQ_URL = "https://stooq.com/q/d/l/"
 
 log = logging.getLogger(__name__)
+
+
+class PriceProvider(Protocol):
+    """A single-ticker daily-price fetcher: given a ticker and a date range, returns a list of
+    {"ticker","date","open","close","adj_close","source"} rows (adj_close may be None), or an
+    empty list on total failure -- never raises. `fetch_stooq` already conforms to this shape;
+    `fetch_yfinance_single` below is a single-ticker wrapper around the batch `fetch_yfinance`
+    call that also conforms. A future provider (e.g. Tiingo, see
+    docs/decisions/0003-historical-price-provider.md) should implement this same shape.
+
+    This formalizes docs/decisions/0006-price-provider-interface.md's named contract. It does
+    NOT change fetch_prices()/price_history()'s existing behavior or signatures -- those keep
+    using the batch-shaped fetch_yfinance + per-ticker fetch_stooq exactly as before, so the
+    nightly job and the Research page are unaffected. This Protocol exists so a new provider has
+    something concrete to implement against; wiring one into fetch_prices()'s batch+fallback
+    orchestration is a separate decision, not made here."""
+
+    def __call__(self, ticker: str, start: date, end: date) -> list[dict]: ...
 
 
 def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[list[dict], list[str]]:
@@ -48,7 +67,17 @@ def fetch_yfinance(tickers: list[str], start: date, end: date) -> tuple[list[dic
     return frame_to_rows(df, tickers, "yfinance")
 
 
+def fetch_yfinance_single(ticker: str, start: date, end: date) -> list[dict]:
+    """Single-ticker PriceProvider-conforming wrapper around the batch fetch_yfinance call --
+    for a caller that wants the named provider contract directly, rather than going through
+    fetch_prices()'s batch+per-ticker-fallback orchestration."""
+    rows, failed = fetch_yfinance([ticker], start, end)
+    return [] if ticker in failed else rows
+
+
 def fetch_stooq(ticker: str, start: date, end: date, session=requests) -> list[dict]:
+    # Already matches PriceProvider's (ticker, start, end) -> list[dict] shape. Can still raise
+    # on an HTTP error (callers like fetch_prices already wrap it in try/except for that).
     resp = session.get(STOOQ_URL, params={"s": f"{ticker.lower()}.us", "i": "d",
                                           "d1": start.strftime("%Y%m%d"), "d2": end.strftime("%Y%m%d")}, timeout=30)
     resp.raise_for_status()

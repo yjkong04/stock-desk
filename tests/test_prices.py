@@ -32,6 +32,23 @@ def test_frame_to_rows_extracts_adjusted_close():
     assert failed == []
 
 
+def test_fetch_yfinance_single_returns_rows_for_the_requested_ticker(monkeypatch):
+    def fake_batch(tickers, start, end):
+        assert tickers == ["AAA"]
+        return [{"ticker": "AAA", "date": "2026-11-24", "open": 1.0, "close": 2.0,
+                "adj_close": None, "source": "yfinance"}], []
+
+    monkeypatch.setattr(prices, "fetch_yfinance", fake_batch)
+    rows = prices.fetch_yfinance_single("AAA", date(2026, 11, 20), date(2026, 11, 24))
+    assert rows == [{"ticker": "AAA", "date": "2026-11-24", "open": 1.0, "close": 2.0,
+                     "adj_close": None, "source": "yfinance"}]
+
+
+def test_fetch_yfinance_single_returns_empty_when_ticker_failed(monkeypatch):
+    monkeypatch.setattr(prices, "fetch_yfinance", lambda tickers, start, end: ([], ["AAA"]))
+    assert prices.fetch_yfinance_single("AAA", date(2026, 11, 20), date(2026, 11, 24)) == []
+
+
 def test_stooq_parses_csv():
     csv_text = "Date,Open,High,Low,Close,Volume\n2026-11-24,20,21,19,20.5,1000\n"
     session = FakeSession({prices.STOOQ_URL: FakeResponse(text=csv_text)})
