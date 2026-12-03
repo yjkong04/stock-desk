@@ -15,7 +15,7 @@ from desk import clock, config, db, metrics, scoring, signals, valuation
 from desk.fetch import company, prices
 from desk.fetch.edgar import is_quarterly_period, quarterly_only
 from desk.ui import charts
-from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, show
+from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, label_with_help, show
 from desk.ui.pages.watchlist_page import LABELS, _edgar_client, fundamentals_rows
 
 MAX_DESCRIPTION_CHARS = 300
@@ -176,7 +176,7 @@ def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, histor
                 continue
             score_text = "Not enough data" if info["score"] is None else f'{info["score"]:.1f}'
             weight_text = f'{info["weight"] * 100:.0f}%' if info["weight"] else "0%"
-            show(f'<p class="sd-label">{esc(info["label"])} '
+            show(f'<p class="sd-label">{label_with_help(info["label"], category)} '
                  f'<span class="sd-muted">&middot; score {esc(score_text)} &middot; weight {esc(weight_text)}</span></p>')
             if not info["metrics"]:
                 show('<p class="sd-muted">No computable metrics for this category.</p>')
@@ -188,8 +188,9 @@ def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, histor
                 else:
                     source_text = (f'Generic benchmark ({metric_info["peer_count"]} peers, not enough '
                                    "tracked in this sector)")
+                metric_label = label_with_help(LABELS.get(metric_key, metric_key.replace("_", " ")), metric_key)
                 show(f'<p class="sd-body"><span class="sd-num">{esc(value_text)}</span> '
-                     f'{esc(LABELS.get(metric_key, metric_key.replace("_", " ")))} -- '
+                     f'{metric_label} -- '
                      f'score {metric_info["score"]:.1f} '
                      f'<span class="sd-muted">&middot; {esc(source_text)}</span></p>')
 
@@ -266,20 +267,21 @@ def _performance_section(ticker: str) -> list[dict]:
         rel_suffix = "" if rel_adj else " (price only)"
         row1 = st.columns(2)
         total_cls = "" if total is None else ("sd-gain" if total >= 0 else "sd-loss")
-        row1[0].markdown(f'<p class="sd-label">Total return ({len(rows)} sessions{total_suffix})</p>'
+        row1[0].markdown(f'<p class="sd-label">{label_with_help(f"Total return ({len(rows)} sessions{total_suffix})", "total_return")}</p>'
                          f'<p class="sd-body {total_cls}">'
                          f'{fmt_pct(total) if total is not None else "Not available"}</p>',
                          unsafe_allow_html=True)
-        row1[1].markdown(f'<p class="sd-label">Max drawdown</p>'
+        row1[1].markdown(f'<p class="sd-label">{label_with_help("Max drawdown", "max_drawdown")}</p>'
                          f'<p class="sd-body sd-loss">{fmt_pct(drawdown)}</p>', unsafe_allow_html=True)
 
         row2 = st.columns(2)
-        row2[0].markdown(f'<p class="sd-label">21-day annualized volatility</p>'
+        row2[0].markdown(f'<p class="sd-label">{label_with_help("21-day annualized volatility", "volatility")}</p>'
                          f'<p class="sd-body">{fmt_pct(vol) if vol is not None else "Not enough history"}</p>',
                          unsafe_allow_html=True)
         rel_text = fmt_pct(rel) if rel is not None else "Not available"
         rel_cls = "" if rel is None else ("sd-gain" if rel >= 0 else "sd-loss")
-        row2[1].markdown(f'<p class="sd-label">Relative return vs {esc(config.BENCHMARK)}{rel_suffix}</p>'
+        rel_label = label_with_help(f"Relative return vs {config.BENCHMARK}{rel_suffix}", "relative_return")
+        row2[1].markdown(f'<p class="sd-label">{rel_label}</p>'
                          f'<p class="sd-body {rel_cls}">{esc(rel_text)}</p>',
                          unsafe_allow_html=True)
 
@@ -288,11 +290,12 @@ def _performance_section(ticker: str) -> list[dict]:
         ma50, ma200 = last_moving_average(closes, 50), last_moving_average(closes, 200)
         last_close = closes[-1]
         for n, ma in ((50, ma50), (200, ma200)):
+            ma_label = label_with_help(f"{n}D MA", "moving_average")
             if ma is None:
-                show(f'<p class="sd-muted">{n}D MA: not enough history yet.</p>')
+                show(f'<p class="sd-muted">{ma_label}: not enough history yet.</p>')
             else:
                 side = "above" if last_close >= ma else "below"
-                show(f'<p class="sd-body">{n}D MA: {esc(fmt_money(ma))} '
+                show(f'<p class="sd-body">{ma_label}: {esc(fmt_money(ma))} '
                      f'<span class="sd-muted">-- price is {side} it</span></p>')
     return rows
 
@@ -327,8 +330,8 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
         if not rows:
             show('<p class="sd-muted">No reported fundamentals found for this ticker.</p>')
             return fundamentals, single_cadence
-        show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {esc(label)} '
-                     f'<span class="sd-muted">&middot; {esc(asof)}</span></p>' for label, v, asof in rows))
+        show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {label_with_help(label, key)} '
+                     f'<span class="sd-muted">&middot; {esc(asof)}</span></p>' for key, label, v, asof in rows))
 
         trendable = {key: periods for key, periods in single_cadence.items() if len(periods) >= 2}
         show('<p class="sd-label">Trend</p>')
@@ -389,10 +392,10 @@ def _valuation_section(ticker: str, fundamentals: dict, history: dict, market_ca
                 items = by_category.get(category)
                 if not items:
                     continue
-                show(f'<p class="sd-label">{esc(_CATEGORY_TITLES[category])}</p>')
+                show(f'<p class="sd-label">{label_with_help(_CATEGORY_TITLES[category], category)}</p>')
                 show("".join(
                     f'<p class="sd-body"><span class="sd-num">{esc(format_ratio_value(k, i["value"]))}</span> '
-                    f'{esc(i["label"])} <span class="sd-muted">&middot; as of {esc(i["as_of"])}</span></p>'
+                    f'{label_with_help(i["label"], k)} <span class="sd-muted">&middot; as of {esc(i["as_of"])}</span></p>'
                     for k, i in items))
         with st.expander("Why aren't P/E, P/B, etc. shown?"):
             for label, reason in valuation.missing_ratio_reasons().items():

@@ -8,8 +8,8 @@ def test_fundamentals_rows_formats_known_metrics_in_order():
         "net_income": {"value": 20_000_000, "period_end": "2026-09-30", "form": "10-Q"},
         "revenue": {"value": 1_200_000_000, "period_end": "2026-09-30", "form": "10-Q"},
     })
-    assert rows == [("Revenue", "$1.2B", "10-Q, period ending 2026-09-30"),
-                    ("Net income", "$20M", "10-Q, period ending 2026-09-30")]
+    assert rows == [("revenue", "Revenue", "$1.2B", "10-Q, period ending 2026-09-30"),
+                    ("net_income", "Net income", "$20M", "10-Q, period ending 2026-09-30")]
 
 
 def test_thirty_day_change():
@@ -26,7 +26,7 @@ def test_fundamentals_rows_skips_malformed_entries():
         "long_term_debt": {"value": 1, "form": "10-K"},
         "total_assets": good,
     })
-    assert rows == [("Total assets", "$5M", "10-K, period ending 2026-09-30")]
+    assert rows == [("total_assets", "Total assets", "$5M", "10-K, period ending 2026-09-30")]
 
 
 def _paths(tmp_path, monkeypatch):
