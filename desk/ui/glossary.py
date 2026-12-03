@@ -82,4 +82,19 @@ GLOSSARY: dict[str, str] = {
                "stretch (for a sell call, \"better\" means the stock underperformed SPY).",
     "avg_vs_spy": "On average, how much better or worse past calls did than simply holding SPY over the same "
                  "stretch.",
+
+    # Model Performance page -- desk/models/evaluation.py.
+    "walk_forward": "Train on an earlier stretch of history, test on the stretch right after it, then slide "
+                    "both windows forward and repeat. Never tests on dates the model could have learned from.",
+    "mae": "Mean Absolute Error: on average, how far off the prediction was from what actually happened, "
+          "ignoring whether it was too high or too low. In the same units as the return itself.",
+    "rmse": "Root Mean Squared Error: like MAE, but squares each error first, so a few big misses pull it "
+           "up more than many small ones would.",
+    "directional_accuracy": "Of the predictions scored, what share got the direction right (up vs. down), "
+                            "regardless of the predicted size. 50% is what a coin flip would get.",
+    "mean_rank_correlation": "On days with 2+ tickers scored, did the model at least rank them correctly from "
+                             "best to worst expected return? 0 is no better than random, 1 is a perfect ranking.",
+    "n_folds": "How many separate train-then-test rounds the walk-forward evaluation actually completed, out "
+              "of how many were requested. Fewer rounds than requested means there wasn't enough price "
+              "history yet to run them all.",
 }
