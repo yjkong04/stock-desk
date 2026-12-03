@@ -2,15 +2,23 @@
 "start simple, compare against a baseline" progression:
 
 1. `baseline_predict_fn` -- the historical-average-return baseline from `desk/models/baselines.py`.
-2. `ridge_predict_fn` -- Ridge regression on the price-only features from `desk/signals.py`.
+2. `linear_predict_fn` -- plain (unregularized) linear regression on the price-only features.
+3. `ridge_predict_fn` -- Ridge regression (L2-regularized) on the same features.
 
-Both are `predict_fn(train_rows, test_rows) -> test_rows_with_predictions` callables, so either
-can be dropped into `evaluation.walk_forward_evaluate` unchanged. Ridge (L2-regularized linear
-regression) is step 3 in CLAUDE.md's model list and the first one actually fit from data; it's
-used ahead of plain linear regression because several of these features are correlated by
-construction (momentum_21d and momentum_63d both move with a sustained trend), and Ridge shrinks
-all coefficients instead of letting collinearity blow up a few of them -- a cheap first defence
-against overfitting a ~2,600-row pooled sample.
+All three are `predict_fn(train_rows, test_rows) -> test_rows_with_predictions` callables, so any
+of them can be dropped into `evaluation.walk_forward_evaluate` unchanged.
+
+Plain linear regression is step 2 in CLAUDE.md's model list, evaluated here explicitly rather
+than skipped straight to Ridge. The reason to keep both: several of these features are correlated
+by construction (momentum_21d and momentum_63d both move with a sustained trend), which is a
+classic reason OLS coefficients can swing wildly on a small, noisy sample -- Ridge's L2 penalty
+shrinks all coefficients together as a cheap defence against that. But "Ridge should help" is a
+hypothesis, not a guarantee: if there isn't much real signal in these features to begin with (see
+`docs/modeling_methodology.md`), regularizing a model that's mostly fitting noise can make its
+out-of-sample error *better* (by shrinking toward the mean, closer to the baseline) or barely
+different -- it won't turn noise into signal. Running both side by side on the real walk-forward
+folds is how to tell which story is true here, instead of assuming Ridge is strictly the safer
+choice.
 
 Preprocessing discipline: the feature scaler is fit on `train_rows` only, inside each fold, and
 only *applied* (not re-fit) to `test_rows`. Fitting it on the full dataset before splitting is
@@ -66,6 +74,36 @@ def baseline_predict_fn(train_rows: list[dict], test_rows: list[dict],
     return [{**r, "predicted_label": prediction} for r in test_rows]
 
 
+def linear_predict_fn(train_rows: list[dict], test_rows: list[dict],
+                       feature_keys: Sequence[str] = FEATURE_KEYS,
+                       label_key: str = "label_excess_return") -> list[dict]:
+    """Plain (unregularized) linear regression -- same standardize-on-train-only discipline as
+    `ridge_predict_fn`, with no `alpha` penalty term. The point of running this alongside Ridge is
+    to isolate whether regularization itself is helping or hurting on this dataset: if Ridge and
+    plain linear regression score about the same, Ridge's alpha=1.0 isn't doing much either way;
+    if they diverge, that's direct evidence about whether these features are collinear enough for
+    regularization to matter here.
+    """
+    from sklearn.linear_model import LinearRegression
+    from sklearn.preprocessing import StandardScaler
+
+    X_train, y_train, _ = feature_matrix(train_rows, feature_keys, label_key)
+    out = [{**r, "predicted_label": None} for r in test_rows]
+    if len(X_train) < 2:
+        return out
+
+    scaler = StandardScaler().fit(X_train)  # fit on train only -- see module docstring
+    model = LinearRegression().fit(scaler.transform(X_train), y_train)
+
+    X_test, _, kept_test_rows = feature_matrix(test_rows, feature_keys, label_key)
+    if not X_test:
+        return out
+    predictions = model.predict(scaler.transform(X_test))
+
+    predicted_by_id = {id(row): float(pred) for row, pred in zip(kept_test_rows, predictions)}
+    return [{**r, "predicted_label": predicted_by_id.get(id(r))} for r in test_rows]
+
+
 def ridge_predict_fn(train_rows: list[dict], test_rows: list[dict], alpha: float = 1.0,
                       feature_keys: Sequence[str] = FEATURE_KEYS,
                       label_key: str = "label_excess_return") -> list[dict]:
@@ -113,26 +151,37 @@ def pooled_metrics(result: dict) -> dict:
             **{key: weighted(key) for key in _METRIC_KEYS}}
 
 
-def compare_to_baseline(rows: list[dict], n_folds: int, alpha: float = 1.0) -> dict:
-    """Run the same walk-forward evaluation for both the historical-average baseline and Ridge,
-    per `CLAUDE.md` SS3C's "a complex model is only kept if it beats the baseline" rule.
+def _beats(candidate_pooled: dict, baseline_pooled: dict) -> bool | None:
+    """True iff `candidate_pooled` has strictly lower MAE *and* RMSE than `baseline_pooled`.
+    `None` when either side has no scored predictions to compare -- never a guessed verdict."""
+    if baseline_pooled["mae"] is None or candidate_pooled["mae"] is None:
+        return None
+    return candidate_pooled["mae"] < baseline_pooled["mae"] and candidate_pooled["rmse"] < baseline_pooled["rmse"]
 
-    `beats_baseline` is computed from the actual pooled metrics (lower MAE *and* lower RMSE than
-    the baseline), not hardcoded -- so it reflects whatever the real data currently shows, and
-    flips automatically if it stops being true (or starts being true) as more price history
+
+def compare_to_baseline(rows: list[dict], n_folds: int, alpha: float = 1.0) -> dict:
+    """Run the same walk-forward evaluation for the historical-average baseline, plain linear
+    regression, and Ridge, per `CLAUDE.md` SS3C's "a complex model is only kept if it beats the
+    baseline" rule -- and per CLAUDE.md's own model order, linear regression is checked before
+    Ridge rather than skipped.
+
+    Each `*_beats_baseline` is computed from the actual pooled metrics (lower MAE *and* lower RMSE
+    than the baseline), not hardcoded -- so it reflects whatever the real data currently shows,
+    and flips automatically if it stops being true (or starts being true) as more price history
     accumulates. `None` means there isn't enough scored data from either model to compare yet.
     """
     baseline_result = evaluation.walk_forward_evaluate(rows, baseline_predict_fn, n_folds)
+    linear_result = evaluation.walk_forward_evaluate(rows, linear_predict_fn, n_folds)
     ridge_result = evaluation.walk_forward_evaluate(rows, lambda tr, te: ridge_predict_fn(tr, te, alpha), n_folds)
-    baseline_pooled = pooled_metrics(baseline_result)
-    ridge_pooled = pooled_metrics(ridge_result)
 
-    beats_baseline = None
-    if baseline_pooled["mae"] is not None and ridge_pooled["mae"] is not None:
-        beats_baseline = ridge_pooled["mae"] < baseline_pooled["mae"] and ridge_pooled["rmse"] < baseline_pooled["rmse"]
+    baseline_pooled = pooled_metrics(baseline_result)
+    linear_pooled = pooled_metrics(linear_result)
+    ridge_pooled = pooled_metrics(ridge_result)
 
     return {
         "baseline": {"result": baseline_result, "pooled": baseline_pooled},
+        "linear": {"result": linear_result, "pooled": linear_pooled},
         "ridge": {"result": ridge_result, "pooled": ridge_pooled},
-        "ridge_beats_baseline": beats_baseline,
+        "linear_beats_baseline": _beats(linear_pooled, baseline_pooled),
+        "ridge_beats_baseline": _beats(ridge_pooled, baseline_pooled),
     }

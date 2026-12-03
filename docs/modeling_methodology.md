@@ -1,14 +1,20 @@
 # Modeling Methodology
 
-## Current status (2026-12-03): v1 price-only model evaluated — does not yet beat the baseline
+## Current status (2026-12-03): v1 price-only models evaluated — neither beats the baseline
 
 Phase 3 of `CLAUDE.md` §12 has a working pipeline (`desk/features/price_features.py` →
-`desk/models/{baselines,training,evaluation}.py`), but **the first real model (Ridge
-regression) does not beat the historical-average baseline** on the data available today. This
-is a negative result, documented rather than hidden, per `CLAUDE.md` §5 ("document negative
-results rather than hiding them"). No forecast is shown anywhere in the dashboard yet — only
-the evaluation itself, on the Model Performance tab — because shipping a model-generated
-prediction without evidence it beats the baseline would violate `CLAUDE.md` §10.
+`desk/models/{baselines,training,evaluation}.py`), now covering both of `CLAUDE.md`'s first two
+real models: plain linear regression and Ridge regression. **Neither beats the
+historical-average baseline** on the data available today. This is a negative result,
+documented rather than hidden, per `CLAUDE.md` §5 ("document negative results rather than hiding
+them"). No forecast is shown anywhere in the dashboard yet — only the evaluation itself, on the
+Model Performance tab — because shipping a model-generated prediction without evidence it beats
+the baseline would violate `CLAUDE.md` §10.
+
+Linear regression was added specifically to answer a question the original Ridge-only result
+left open: *was Ridge's `alpha=1.0` regularization actively hurting it, or is there just not much
+real signal in these price features at this horizon?* Comparing unregularized OLS against Ridge
+on the same folds answers that directly — see "Evaluation results" below.
 
 ### What exists
 
@@ -21,9 +27,10 @@ prediction without evidence it beats the baseline would violate `CLAUDE.md` §10
 - `desk/features/price_features.py::build_dataset` — pooled, cross-sectional, point-in-time-safe
   training rows built only from `signals.compute()` (no fundamentals — see "Scope" below).
 - `desk/models/baselines.py::historical_average_return` — the required baseline.
-- `desk/models/training.py` — `baseline_predict_fn`, `ridge_predict_fn` (Ridge regression,
-  standardized features fit on train only), and `compare_to_baseline` (runs both through
-  walk-forward evaluation and reports whether the model actually beat the baseline).
+- `desk/models/training.py` — `baseline_predict_fn`, `linear_predict_fn` (plain unregularized
+  linear regression), `ridge_predict_fn` (Ridge regression), all with standardized features fit
+  on train only, and `compare_to_baseline` (runs all three through walk-forward evaluation and
+  reports whether each model actually beat the baseline).
 - `desk/models/evaluation.py` — chronological walk-forward splits and MAE/RMSE/directional
   accuracy/rank-correlation metrics, always reporting `n_folds_run` next to `n_folds_requested`.
 - `desk/ui/pages/model_performance_page.py` (the "Model Performance" tab) — renders the above
@@ -46,8 +53,8 @@ Reproduce with: `price_features.build_dataset(conn, tickers, horizon=config.HORI
 `training.compare_to_baseline(rows, n_folds=5)`, with `tickers` = the 20-ticker watchlist (every
 `db.active_watchlist(conn)` entry except `SPY`), at the time of this run.
 
-- **Data**: 20 tickers + SPY benchmark, 139–142 trading days each (2026-05-11/14 → 2026-12-01).
-  Pooling across tickers gives 2,306 feature rows across 118 distinct trading days.
+- **Data**: 20 tickers + SPY benchmark. Pooling across tickers gives 2,306 feature rows across
+  118 distinct trading days (2026-06-08 → 2026-11-23).
 - **Walk-forward**: `n_folds_requested=5`, `n_folds_run=5` (the data supports exactly 5 — see
   PROJECT_STATUS.md's data check).
 - **Pooled metrics across all 5 folds, weighted by rows scored per fold**:
@@ -55,19 +62,31 @@ Reproduce with: `price_features.build_dataset(conn, tickers, horizon=config.HORI
   | Model | Rows scored | MAE | RMSE | Directional accuracy | Rank correlation |
   |---|---:|---:|---:|---:|---:|
   | Historical-average baseline | 1,980 | 0.0354 | 0.0491 | 52.7% | n/a (constant prediction) |
-  | Ridge regression | 1,220 | 0.0369 | 0.0494 | 48.1% | 0.050 |
+  | Linear regression (unregularized) | 1,220 | 0.0366 | 0.0492 | 47.7% | 0.050 |
+  | Ridge regression (alpha=1.0) | 1,220 | 0.0369 | 0.0494 | 48.1% | 0.050 |
 
-- **Verdict: Ridge does not beat the baseline.** MAE/RMSE are essentially tied (Ridge slightly
-  worse on both), and Ridge's directional accuracy (48.1%) is below both the baseline's (52.7%)
-  and a coin flip. Per `CLAUDE.md` §3C/§13, Ridge is not kept as anything users see — the
-  baseline remains the only evaluated model with a defensible claim to usefulness, and even that
-  claim is weak (52.7% directional accuracy on 1,980 scored rows is not strong evidence either).
-- **Why Ridge scored fewer rows (1,220 vs. 1,980)**: `momentum_63d` needs 63 trading days of
-  prior history, which doesn't exist yet for the earliest ~2 of the 5 folds' training windows —
-  Ridge genuinely has nothing to train on there and correctly returns no prediction rather than
-  guessing. This will resolve on its own as more nightly history accumulates; it is not a bug.
+- **Verdict: neither linear regression nor Ridge beats the baseline.** Both have MAE/RMSE
+  essentially tied with (slightly worse than) the baseline, and both have directional accuracy
+  below 50% — worse than a coin flip, and worse than the baseline's 52.7%.
+- **Why linear regression was added, and what it answers**: the original Ridge-only result left
+  open whether Ridge's `alpha=1.0` penalty was itself making things worse (over-shrinking toward
+  zero) versus the features just not carrying much signal at this horizon. Comparing unregularized
+  OLS against Ridge on the identical folds settles this: linear regression's MAE (0.0366) is
+  marginally *better* than Ridge's (0.0369), and their directional accuracy and rank correlation
+  are both nearly identical. If regularization were the problem, removing it should have helped
+  noticeably more than this. **Conclusion: the bottleneck is weak signal in these price-only
+  features at a 1-week horizon with this much history, not over-regularization.** This argues
+  against spending the next modeling effort on more regularization tuning (e.g. Lasso, different
+  alpha values) and toward either more/better features (which v1 deliberately excludes
+  fundamentals from, pending point-in-time persistence) or more history before drawing further
+  conclusions.
+- **Why linear/Ridge scored fewer rows than the baseline (1,220 vs. 1,980)**: `momentum_63d`
+  needs 63 trading days of prior history, which doesn't exist yet for the earliest ~2 of the 5
+  folds' training windows — both models genuinely have nothing to train on there and correctly
+  return no prediction rather than guessing. This will resolve on its own as more nightly history
+  accumulates; it is not a bug.
 - **Caveat on all of the above**: 118 distinct trading days and 5 folds is a thin sample.
-  Directional accuracy near 50% for both models is also consistent with there being no real
+  Directional accuracy near 50% for all three models is also consistent with there being no real
   signal here yet at this horizon, not necessarily with a flawed model. Re-run this evaluation
   periodically as history grows; don't treat the current numbers as final.
 

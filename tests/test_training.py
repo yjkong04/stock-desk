@@ -39,6 +39,31 @@ def test_baseline_predict_fn_matches_historical_average_return():
     assert out[0]["predicted_label"] == pytest.approx(0.15)
 
 
+def test_linear_predict_fn_returns_none_when_training_data_too_thin():
+    out = training.linear_predict_fn([_row()], [_row()])
+    assert out[0]["predicted_label"] is None
+
+
+def test_linear_predict_fn_fits_and_predicts_on_a_learnable_signal():
+    # same trivial 2x relationship as the Ridge test -- unregularized OLS should recover it
+    # at least as closely as Ridge does, since there's no penalty pulling the fit toward zero.
+    train_rows = [_row(momentum_21d=m, label_excess_return=2 * m) for m in
+                  [-0.05, -0.03, -0.01, 0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06]]
+    test_rows = [_row(momentum_21d=0.02, label_excess_return=0.04)]
+
+    out = training.linear_predict_fn(train_rows, test_rows)
+
+    assert out[0]["predicted_label"] is not None
+    assert out[0]["predicted_label"] == pytest.approx(0.04, abs=0.01)
+
+
+def test_linear_predict_fn_skips_test_rows_missing_a_feature():
+    train_rows = [_row(momentum_21d=m, label_excess_return=2 * m) for m in range(-5, 5)]
+    test_rows = [_row(rsi_14=None)]
+    out = training.linear_predict_fn(train_rows, test_rows)
+    assert out[0]["predicted_label"] is None
+
+
 def test_ridge_predict_fn_returns_none_when_training_data_too_thin():
     out = training.ridge_predict_fn([_row()], [_row()])
     assert out[0]["predicted_label"] is None
@@ -74,11 +99,13 @@ def test_ridge_and_baseline_both_satisfy_walk_forward_evaluate_interface():
                      "date": date, "ticker": "MSFT"})
 
     baseline_result = evaluation.walk_forward_evaluate(rows, training.baseline_predict_fn, n_folds=3)
+    linear_result = evaluation.walk_forward_evaluate(rows, training.linear_predict_fn, n_folds=3)
     ridge_result = evaluation.walk_forward_evaluate(
         rows, lambda tr, te: training.ridge_predict_fn(tr, te, alpha=0.5), n_folds=3,
     )
 
     assert baseline_result["n_folds_run"] == 3
+    assert linear_result["n_folds_run"] == 3
     assert ridge_result["n_folds_run"] == 3
 
 
@@ -104,8 +131,9 @@ def test_pooled_metrics_none_when_nothing_scored():
 
 
 def test_compare_to_baseline_detects_a_model_that_is_strictly_worse():
-    # Ridge has nothing to learn from (momentum_21d is pure noise relative to the label) and
-    # extra variance from a small fold, so it should not beat the baseline's exact mean here.
+    # Neither linear nor Ridge has anything to learn from (momentum_21d is pure noise relative
+    # to the label) and both add extra variance from a small fold, so neither should beat the
+    # baseline's exact mean here.
     rows = []
     for d in range(1, 13):
         date = f"2026-01-{d:02d}"
@@ -116,9 +144,11 @@ def test_compare_to_baseline_detects_a_model_that_is_strictly_worse():
 
     comparison = training.compare_to_baseline(rows, n_folds=3)
     assert comparison["baseline"]["pooled"]["mae"] == pytest.approx(0.0, abs=1e-9)
+    assert comparison["linear_beats_baseline"] is False
     assert comparison["ridge_beats_baseline"] is False
 
 
 def test_compare_to_baseline_none_when_not_enough_data_to_compare():
     comparison = training.compare_to_baseline([], n_folds=3)
+    assert comparison["linear_beats_baseline"] is None
     assert comparison["ridge_beats_baseline"] is None

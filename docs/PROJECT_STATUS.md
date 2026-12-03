@@ -8,8 +8,8 @@ when code was merely written.
 
 **Phase 3: Quantitative Modeling** (`CLAUDE.md` §12). Phases 1 (Foundation/Data Collection) and
 2 (Fundamental Analysis) are complete — see "Completed milestones" below. Phase 3's v1 pipeline
-exists and has been evaluated against real data, but the model doesn't beat the baseline yet —
-see "Phase 3 quantitative modeling" below.
+exists and has been evaluated against real data, but neither model (linear regression, Ridge)
+beats the baseline yet — see "Phase 3 quantitative modeling" below.
 
 ## Completed milestones
 
@@ -62,7 +62,7 @@ see "Phase 3 quantitative modeling" below.
 
 - Nothing currently in progress.
 
-## Phase 3 quantitative modeling — v1 pipeline built and evaluated; model not yet usable
+## Phase 3 quantitative modeling — v1 pipeline built and evaluated; no model yet usable
 
 - [x] **Blocker identified and scoped around**: fundamentals have no point-in-time persistence
   (`desk/fetch/edgar.py` fetches live, no as-of/filing-date snapshot) — fundamentals-based
@@ -70,24 +70,30 @@ see "Phase 3 quantitative modeling" below.
 - [x] **`desk/features/price_features.py`**: point-in-time-safe, pooled cross-sectional feature
   rows built from `desk/signals.py`, reused rather than redefined.
 - [x] **`desk/models/baselines.py`, `training.py`, `evaluation.py`**: historical-average baseline,
-  Ridge regression (`training.ridge_predict_fn`), chronological walk-forward evaluation with
+  plain linear regression (`training.linear_predict_fn`), Ridge regression
+  (`training.ridge_predict_fn`), chronological walk-forward evaluation with
   MAE/RMSE/directional-accuracy/rank-correlation, and `training.compare_to_baseline` which
-  decides — from the actual pooled metrics, not a hardcoded claim — whether the model beat the
+  decides — from the actual pooled metrics, not a hardcoded claim — whether each model beat the
   baseline. Unit-tested against synthetic fixtures (`tests/test_price_features.py`,
   `tests/test_baselines.py`, `tests/test_training.py`, `tests/test_evaluation.py`).
-- [x] **Run against the real `data/desk.db`** (2026-12-03): 20 watchlist tickers + SPY, 2,306
-  pooled rows across 118 distinct trading days, 1-week horizon, 5 walk-forward folds (the max the
-  data supports). **Result: Ridge does not beat the historical-average baseline** — MAE/RMSE
-  essentially tied, Ridge's directional accuracy (48.1%) is *below* both the baseline's (52.7%)
-  and a coin flip. See `docs/modeling_methodology.md` for the full numbers and the finding that
-  Ridge scores fewer rows early on because `momentum_63d` needs 63 days of history this dataset
-  doesn't have yet for the earliest folds. This is a documented negative result, not a bug.
+- [x] **Run against the real `data/desk.db`** (2026-12-03, re-run after adding linear
+  regression): 20 watchlist tickers + SPY, 2,306 pooled rows across 118 distinct trading days,
+  1-week horizon, 5 walk-forward folds (the max the data supports). **Result: neither linear
+  regression nor Ridge beats the historical-average baseline** — MAE/RMSE essentially tied
+  (linear slightly better than Ridge, both slightly worse than baseline), directional accuracy
+  for both (47.7% / 48.1%) is *below* both the baseline's (52.7%) and a coin flip. Linear scoring
+  almost identically to Ridge rules out "Ridge's regularization is the problem" as the
+  explanation — the real bottleneck is weak signal in price-only features at this horizon, not
+  model complexity. See `docs/modeling_methodology.md` for the full numbers and the finding that
+  both models score fewer rows early on because `momentum_63d` needs 63 days of history this
+  dataset doesn't have yet for the earliest folds. This is a documented negative result, not a
+  bug.
 - [x] **`desk/ui/pages/model_performance_page.py`** (new "Model Performance" tab): shows the
-  walk-forward comparison above, live against the real database, with explicit coverage/fold
-  caveats. Deliberately **not** a Predictions page/tab — since Ridge hasn't earned a place as a
-  live forecast yet, showing one would violate `CLAUDE.md` §10. `AppTest`-covered
-  (`tests/test_model_performance_page.py`): renders with real seeded history, and handles an
-  empty watchlist without a misleading empty table.
+  walk-forward comparison (baseline, linear, Ridge) above, live against the real database, with
+  explicit coverage/fold caveats. Deliberately **not** a Predictions page/tab — since neither
+  model has earned a place as a live forecast yet, showing one would violate `CLAUDE.md` §10.
+  `AppTest`-covered (`tests/test_model_performance_page.py`): renders with real seeded history,
+  and handles an empty watchlist without a misleading empty table.
 - [ ] **1-month/3-month horizons**: still deferred — not enough calendar history to walk-forward
   over yet (unchanged from the original scoping call).
 - [ ] **Re-run the evaluation periodically** as nightly price history accumulates — the current
@@ -149,10 +155,14 @@ errors that have nothing to do with this project — confirmed `.venv` has every
 
 Two independent threads, either is reasonable to pick up next:
 
-1. **Phase 3 continuation**: re-run the Model Performance evaluation as nightly price history
-   accumulates past ~118 trading days, to see whether Ridge's result changes with more data; or
-   try a less complexity-hungry model (e.g. plain linear regression, or more regularization) at
-   this same data volume before trying anything more complex.
+1. **Phase 3 continuation**: linear regression scoring almost identically to Ridge (see above)
+   is evidence the bottleneck is weak signal in the current price-only features, not model
+   complexity or regularization strength — so the next modeling step should be either (a)
+   re-running this same evaluation as nightly price history accumulates past ~118 trading days,
+   since 118 days is a thin sample and the "no signal" conclusion could still be noise, or (b)
+   adding genuinely new features once there's a safe source for them (fundamentals are still
+   blocked on point-in-time persistence). Tuning Ridge's `alpha` further is *not* the
+   recommended next move — this evaluation already shows that's not where the problem is.
 2. **Phase 1 wrap-up**: verify the Investment Score section against real tickers in a browser
    with a few same-sector watchlist tickers actually populated — the sector-adjusted-vs-fallback
    path is only covered by `AppTest`/unit tests with injected fake peers; nobody has confirmed

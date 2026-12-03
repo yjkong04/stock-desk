@@ -1,8 +1,9 @@
 """Model Performance: transparent walk-forward evaluation of the v1 price-only forecasting
-model against the historical-average baseline (CLAUDE.md section 3C / section 5).
+models -- plain linear regression and Ridge -- against the historical-average baseline
+(CLAUDE.md section 3C / section 5).
 
 This page never shows a live prediction -- only backtested evaluation metrics. There is no
-Predictions page yet because, as of this evaluation, Ridge has not demonstrated an advantage
+Predictions page yet because, as of this evaluation, neither model has demonstrated an advantage
 over the baseline (see docs/modeling_methodology.md); shipping a model-generated forecast
 without that evidence would violate CLAUDE.md section 10 ("never present predictions as facts").
 """
@@ -89,6 +90,7 @@ def render(conn, now: datetime) -> None:
 
     table = pd.DataFrame([
         _metrics_row("Historical average (baseline)", comparison["baseline"]["pooled"]),
+        _metrics_row("Linear regression (price features)", comparison["linear"]["pooled"]),
         _metrics_row("Ridge regression (price features)", comparison["ridge"]["pooled"]),
     ])
     with card("model-perf-table"):
@@ -99,16 +101,21 @@ def render(conn, now: datetime) -> None:
             "Rank correlation": st.column_config.Column(help=GLOSSARY["mean_rank_correlation"]),
         })
 
-        verdict = comparison["ridge_beats_baseline"]
-        if verdict is None:
-            show('<p class="sd-muted">Not enough scored predictions from both models to compare them yet.</p>')
-        elif verdict:
-            show('<p class="sd-body"><b>Ridge currently beats the baseline</b> on both MAE and RMSE across '
-                 'these folds. Still not shown as a live forecast -- see the caveats below before trusting it.</p>')
-        else:
-            show('<p class="sd-body"><b>Ridge has not beaten the historical-average baseline</b> on this data. '
-                 'Per CLAUDE.md\'s modeling rules, a model is only kept once it clears this bar -- so this page '
-                 'exists to show the evaluation honestly, not to sell a model that isn\'t earning its place yet.</p>')
+        for model_name, verdict_key in (("Linear regression", "linear_beats_baseline"),
+                                         ("Ridge regression", "ridge_beats_baseline")):
+            verdict = comparison[verdict_key]
+            if verdict is None:
+                show(f'<p class="sd-muted">Not enough scored predictions to compare {model_name} to the '
+                     'baseline yet.</p>')
+            elif verdict:
+                show(f'<p class="sd-body"><b>{model_name} currently beats the baseline</b> on both MAE and RMSE '
+                     'across these folds. Still not shown as a live forecast -- see the caveats below before '
+                     'trusting it.</p>')
+            else:
+                show(f'<p class="sd-body"><b>{model_name} has not beaten the historical-average baseline</b> on '
+                     'this data. Per CLAUDE.md\'s modeling rules, a model is only kept once it clears this bar -- '
+                     'so this page exists to show the evaluation honestly, not to sell a model that isn\'t '
+                     'earning its place yet.</p>')
 
     with card("model-perf-caveats"):
         show('<p class="sd-muted">Both models are evaluated on the same pooled, cross-sectional rows (price '
