@@ -1,20 +1,75 @@
 # Modeling Methodology
 
-## Current status: no model exists yet
+## Current status (2026-12-03): v1 price-only model evaluated — does not yet beat the baseline
 
-Nothing in this file describes a trained or deployed model. Phase 3 of `CLAUDE.md` §12
-("Quantitative Modeling") hasn't started. This document exists now so the rules below are
-agreed *before* any model work begins, not retrofitted afterward.
+Phase 3 of `CLAUDE.md` §12 has a working pipeline (`desk/features/price_features.py` →
+`desk/models/{baselines,training,evaluation}.py`), but **the first real model (Ridge
+regression) does not beat the historical-average baseline** on the data available today. This
+is a negative result, documented rather than hidden, per `CLAUDE.md` §5 ("document negative
+results rather than hiding them"). No forecast is shown anywhere in the dashboard yet — only
+the evaluation itself, on the Model Performance tab — because shipping a model-generated
+prediction without evidence it beats the baseline would violate `CLAUDE.md` §10.
 
-What already exists, and is reusable once Phase 3 starts:
+### What exists
 
 - `desk/signals.py` — price-based features (momentum, volatility, z-score vs. own history,
-  drawdown-from-high, RSI, SPY-relative return), pure functions, unit-tested. These are plugged
-  into the paper-trading LLM's prompt today, not into any trained model.
-- `desk/scorecard.py::calibration_score` — a Brier-score calibration check comparing the
-  paper-trading LLM's stated confidence against realized outcomes. Not a predictive model; a
-  retrospective check on an existing process. A useful pattern to reuse for evaluating any future
-  forecasting model's calibration too.
+  drawdown-from-high, RSI, SPY-relative return), pure functions, unit-tested. Also plugged into
+  the paper-trading LLM's prompt (unrelated usage).
+- `desk/scorecard.py::calibration_score` — a Brier-score calibration check on the paper-trading
+  LLM's stated confidence, unrelated to the model below but a useful pattern to reuse for a
+  future forecasting model's calibration too.
+- `desk/features/price_features.py::build_dataset` — pooled, cross-sectional, point-in-time-safe
+  training rows built only from `signals.compute()` (no fundamentals — see "Scope" below).
+- `desk/models/baselines.py::historical_average_return` — the required baseline.
+- `desk/models/training.py` — `baseline_predict_fn`, `ridge_predict_fn` (Ridge regression,
+  standardized features fit on train only), and `compare_to_baseline` (runs both through
+  walk-forward evaluation and reports whether the model actually beat the baseline).
+- `desk/models/evaluation.py` — chronological walk-forward splits and MAE/RMSE/directional
+  accuracy/rank-correlation metrics, always reporting `n_folds_run` next to `n_folds_requested`.
+- `desk/ui/pages/model_performance_page.py` (the "Model Performance" tab) — renders the above
+  live against the real database, with no live forecast.
+
+### Scope (v1)
+
+- **Price-only features.** Fundamentals are excluded: `desk/fetch/edgar.py` fetches live with no
+  persisted as-of/filing date, so labeling historical rows with current fundamentals would be
+  look-ahead leakage (`CLAUDE.md` §4/§5). Out of scope until fundamentals snapshots carry real
+  as-of metadata — a data-engineering task, not a modeling one.
+- **1-week horizon only** (`config.HORIZONS["1w"]`, 5 trading days). 1-month/3-month are deferred
+  until more nightly price history accumulates (see "Evaluation results" below for why).
+- **Pooled cross-sectionally** across the watchlist rather than one model per ticker, since each
+  ticker alone has too few rows to fit anything meaningful.
+
+### Evaluation results (run 2026-12-03, against the real `data/desk.db`)
+
+Reproduce with: `price_features.build_dataset(conn, tickers, horizon=config.HORIZONS["1w"])` →
+`training.compare_to_baseline(rows, n_folds=5)`, with `tickers` = the 20-ticker watchlist (every
+`db.active_watchlist(conn)` entry except `SPY`), at the time of this run.
+
+- **Data**: 20 tickers + SPY benchmark, 139–142 trading days each (2026-05-11/14 → 2026-12-01).
+  Pooling across tickers gives 2,306 feature rows across 118 distinct trading days.
+- **Walk-forward**: `n_folds_requested=5`, `n_folds_run=5` (the data supports exactly 5 — see
+  PROJECT_STATUS.md's data check).
+- **Pooled metrics across all 5 folds, weighted by rows scored per fold**:
+
+  | Model | Rows scored | MAE | RMSE | Directional accuracy | Rank correlation |
+  |---|---:|---:|---:|---:|---:|
+  | Historical-average baseline | 1,980 | 0.0354 | 0.0491 | 52.7% | n/a (constant prediction) |
+  | Ridge regression | 1,220 | 0.0369 | 0.0494 | 48.1% | 0.050 |
+
+- **Verdict: Ridge does not beat the baseline.** MAE/RMSE are essentially tied (Ridge slightly
+  worse on both), and Ridge's directional accuracy (48.1%) is below both the baseline's (52.7%)
+  and a coin flip. Per `CLAUDE.md` §3C/§13, Ridge is not kept as anything users see — the
+  baseline remains the only evaluated model with a defensible claim to usefulness, and even that
+  claim is weak (52.7% directional accuracy on 1,980 scored rows is not strong evidence either).
+- **Why Ridge scored fewer rows (1,220 vs. 1,980)**: `momentum_63d` needs 63 trading days of
+  prior history, which doesn't exist yet for the earliest ~2 of the 5 folds' training windows —
+  Ridge genuinely has nothing to train on there and correctly returns no prediction rather than
+  guessing. This will resolve on its own as more nightly history accumulates; it is not a bug.
+- **Caveat on all of the above**: 118 distinct trading days and 5 folds is a thin sample.
+  Directional accuracy near 50% for both models is also consistent with there being no real
+  signal here yet at this horizon, not necessarily with a flawed model. Re-run this evaluation
+  periodically as history grows; don't treat the current numbers as final.
 
 ## Mandatory validation rules (CLAUDE.md §5)
 

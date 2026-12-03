@@ -6,7 +6,10 @@ when code was merely written.
 
 ## Current phase
 
-**Phase 1: Foundation and Data Collection** (`CLAUDE.md` §12).
+**Phase 3: Quantitative Modeling** (`CLAUDE.md` §12). Phases 1 (Foundation/Data Collection) and
+2 (Fundamental Analysis) are complete — see "Completed milestones" below. Phase 3's v1 pipeline
+exists and has been evaluated against real data, but the model doesn't beat the baseline yet —
+see "Phase 3 quantitative modeling" below.
 
 ## Completed milestones
 
@@ -59,37 +62,38 @@ when code was merely written.
 
 - Nothing currently in progress.
 
-## Scoped: Phase 3 quantitative modeling (not yet built)
+## Phase 3 quantitative modeling — v1 pipeline built and evaluated; model not yet usable
 
-ML scope was discussed and narrowed to fit what the data actually supports (see
-`CLAUDE.md` §3C/§5). Not started — no code, no new modules yet.
-
-- **Blocker found**: fundamentals have no point-in-time persistence. `desk/fetch/edgar.py`
-  fetches live each call; nothing stores "what was known as of date X" with filing/availability
-  dates. Using current fundamentals to build historically-labeled training rows would be exactly
-  the look-ahead leakage `CLAUDE.md` §4/§5 prohibits. Fundamentals-based features are therefore
-  **out of scope for v1** until historical fundamentals snapshots carry real as-of metadata — a
-  data-engineering task, not a modeling one.
-- **v1 feature set: price-only.** Reuse `desk/signals.py` (momentum 21d/63d, 21d annualized
-  volatility, z-score, drawdown-from-high, RSI(14), relative return vs SPY) via a new
-  `desk/features/price_features.py` — these are already point-in-time clean, computed only from
-  historical closes.
-- **Data check (2026-12-01)**: 20 watchlist tickers + SPY, ~139 trading days each
-  (2026-05-14 → 2026-12-01; AAPL/MSFT/SPY have 142). This is thin — not enough calendar history
-  for real walk-forward validation at the 1m/3m horizons.
-- **v1 horizon: 1-week (5-day) only** (`config.HORIZONS["1w"]`), not 1m/3m — it's the only
-  horizon with enough non-overlapping windows (~27) in ~7 months of history to walk-forward over
-  meaningfully. 1m/3m deferred until more nightly price history accumulates.
-- **Pool cross-sectionally across all 20 tickers** per date rather than one model per ticker —
-  per-ticker there are only ~130 rows; pooled, ~2,600 rows, a more usable (still small) sample for
-  Ridge/Lasso.
-- **Baseline required first**: historical-average return, per `CLAUDE.md` §3C — a complex model
-  is only kept if it beats this out-of-sample.
-- Planned new modules: `desk/features/price_features.py`, `desk/models/baselines.py`,
-  `desk/models/training.py`, `desk/models/evaluation.py` (chronological splits only, walk-forward,
-  fold count always displayed alongside any result given how few folds currently exist).
-- `docs/modeling_methodology.md` to be updated to document the low-confidence caveat on
-  evaluation results until price history grows, before any result is shown anywhere in the UI.
+- [x] **Blocker identified and scoped around**: fundamentals have no point-in-time persistence
+  (`desk/fetch/edgar.py` fetches live, no as-of/filing-date snapshot) — fundamentals-based
+  features remain out of scope for v1; see `docs/modeling_methodology.md`.
+- [x] **`desk/features/price_features.py`**: point-in-time-safe, pooled cross-sectional feature
+  rows built from `desk/signals.py`, reused rather than redefined.
+- [x] **`desk/models/baselines.py`, `training.py`, `evaluation.py`**: historical-average baseline,
+  Ridge regression (`training.ridge_predict_fn`), chronological walk-forward evaluation with
+  MAE/RMSE/directional-accuracy/rank-correlation, and `training.compare_to_baseline` which
+  decides — from the actual pooled metrics, not a hardcoded claim — whether the model beat the
+  baseline. Unit-tested against synthetic fixtures (`tests/test_price_features.py`,
+  `tests/test_baselines.py`, `tests/test_training.py`, `tests/test_evaluation.py`).
+- [x] **Run against the real `data/desk.db`** (2026-12-03): 20 watchlist tickers + SPY, 2,306
+  pooled rows across 118 distinct trading days, 1-week horizon, 5 walk-forward folds (the max the
+  data supports). **Result: Ridge does not beat the historical-average baseline** — MAE/RMSE
+  essentially tied, Ridge's directional accuracy (48.1%) is *below* both the baseline's (52.7%)
+  and a coin flip. See `docs/modeling_methodology.md` for the full numbers and the finding that
+  Ridge scores fewer rows early on because `momentum_63d` needs 63 days of history this dataset
+  doesn't have yet for the earliest folds. This is a documented negative result, not a bug.
+- [x] **`desk/ui/pages/model_performance_page.py`** (new "Model Performance" tab): shows the
+  walk-forward comparison above, live against the real database, with explicit coverage/fold
+  caveats. Deliberately **not** a Predictions page/tab — since Ridge hasn't earned a place as a
+  live forecast yet, showing one would violate `CLAUDE.md` §10. `AppTest`-covered
+  (`tests/test_model_performance_page.py`): renders with real seeded history, and handles an
+  empty watchlist without a misleading empty table.
+- [ ] **1-month/3-month horizons**: still deferred — not enough calendar history to walk-forward
+  over yet (unchanged from the original scoping call).
+- [ ] **Re-run the evaluation periodically** as nightly price history accumulates — the current
+  numbers are based on 118 trading days and may look very different with more.
+- [ ] **A real Predictions page/tab**: blocked on a model actually beating the baseline. Not
+  started, and not scheduled until that evidence exists.
 
 ## Pending (Phase 1 / early Phase 2)
 
@@ -129,17 +133,29 @@ ML scope was discussed and narrowed to fit what the data actually supports (see
   (the batch HTTP call is kept as a private `_fetch_yfinance_batch` helper used only by
   `fetch_prices`'s nightly-job default); `fetch_stooq` already conformed. `price_history` now
   calls `primary`/`fallback` directly as single-ticker providers instead of delegating through
-  `fetch_prices`. No schema change, no behavior change to the nightly job. Full suite (excluding
-  `tests/test_training.py`, which needs `sklearn` not installed in this environment) passes:
-  255/255.
+  `fetch_prices`. No schema change, no behavior change to the nightly job. Full suite passes via
+  `uv run pytest` (this project's actual dependency-managed environment — see note below):
+  268/268.
+
+## Note on environment (2026-12-03)
+
+`uv sync` + `uv run pytest`/`uv run streamlit run app.py` is the correct way to run this project
+— `pyproject.toml`/`uv.lock` already declare every dependency (`streamlit`, `pandas-market-
+calendars`, `scikit-learn`, etc.) via `uv`. Running `python`/`pip` directly can silently hit a
+different, unrelated Python interpreter on this machine and produce misleading "missing module"
+errors that have nothing to do with this project — confirmed `.venv` has everything it needs.
 
 ## Next recommended task
 
-Verify the Investment Score section against real tickers in a browser with a few same-sector
-watchlist tickers actually populated — the sector-adjusted-vs-fallback path is only covered by
-`AppTest`/unit tests with injected fake peers; nobody has confirmed the real peer-count/labeling
-behaves sensibly when the watchlist genuinely has 2+ tickers in the same real yfinance sector
-string. After that, a backtesting capability (score-at-date vs. realized forward return, the
-follow-up noted in decision 0005 for tuning category weights) or Stock Discovery/Screening
-(CLAUDE.md §3A, Phase 4)
-is the next unbuilt functional area.
+Two independent threads, either is reasonable to pick up next:
+
+1. **Phase 3 continuation**: re-run the Model Performance evaluation as nightly price history
+   accumulates past ~118 trading days, to see whether Ridge's result changes with more data; or
+   try a less complexity-hungry model (e.g. plain linear regression, or more regularization) at
+   this same data volume before trying anything more complex.
+2. **Phase 1 wrap-up**: verify the Investment Score section against real tickers in a browser
+   with a few same-sector watchlist tickers actually populated — the sector-adjusted-vs-fallback
+   path is only covered by `AppTest`/unit tests with injected fake peers; nobody has confirmed
+   the real peer-count/labeling behaves sensibly when the watchlist genuinely has 2+ tickers in
+   the same real yfinance sector string. After that, Stock Discovery/Screening (`CLAUDE.md` §3A,
+   Phase 4) is the next unbuilt functional area.
