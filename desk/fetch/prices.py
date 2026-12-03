@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import logging
 from datetime import date, timedelta
+from typing import Protocol, runtime_checkable
 
 import pandas as pd
 import requests
@@ -14,6 +15,17 @@ import requests
 STOOQ_URL = "https://stooq.com/q/d/l/"
 
 log = logging.getLogger(__name__)
+
+
+@runtime_checkable
+class PriceProvider(Protocol):
+    """Common contract for single-ticker price fetchers (see docs/decisions/0006).
+
+    Returns an empty list rather than raising when no data is available for the ticker, so
+    callers (`price_history`, `fetch_prices`) can fall back without special-casing exceptions.
+    """
+
+    def __call__(self, ticker: str, start: date, end: date, /) -> list[dict]: ...
 
 
 def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[list[dict], list[str]]:
@@ -40,12 +52,23 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
     return rows, failed
 
 
-def fetch_yfinance(tickers: list[str], start: date, end: date) -> tuple[list[dict], list[str]]:
+def _fetch_yfinance_batch(tickers: list[str], start: date, end: date) -> tuple[list[dict], list[str]]:
+    """Batch yfinance call: one HTTP request for N tickers instead of N requests.
+
+    Kept as an internal helper (not part of the public `PriceProvider` contract) so
+    `fetch_prices`'s nightly batch job retains this performance optimization while the public
+    `fetch_yfinance` below exposes the single-ticker shape every provider conforms to.
+    """
     import yfinance as yf
 
     df = yf.download(tickers, start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(),
                      auto_adjust=False, progress=False, group_by="ticker", threads=False)
     return frame_to_rows(df, tickers, "yfinance")
+
+
+def fetch_yfinance(ticker: str, start: date, end: date) -> list[dict]:
+    rows, failed = _fetch_yfinance_batch([ticker], start, end)
+    return [] if ticker in failed else rows
 
 
 def fetch_stooq(ticker: str, start: date, end: date, session=requests) -> list[dict]:
@@ -64,25 +87,32 @@ def fetch_stooq(ticker: str, start: date, end: date, session=requests) -> list[d
              "adj_close": None, "source": "stooq"} for _, r in df.iterrows()]
 
 
-def price_history(ticker: str, days: int = 400, *, primary=fetch_yfinance, fallback=fetch_stooq) -> list[dict]:
+def price_history(ticker: str, days: int = 400, *, primary: PriceProvider = fetch_yfinance,
+                  fallback: PriceProvider = fetch_stooq) -> list[dict]:
     """On-demand price history for a single ticker, for the Research page (not the nightly batch).
 
-    Reuses fetch_prices's yfinance-then-Stooq fallback; never raises so a Streamlit page can
+    Calls the yfinance-then-Stooq `PriceProvider`s directly; never raises so a Streamlit page can
     degrade gracefully (an empty list) instead of crashing on a bad ticker or provider outage.
     """
     end = date.today()
     start = end - timedelta(days=days)
     try:
-        rows, _failed = fetch_prices([ticker], start, end, primary=primary, fallback=fallback)
+        rows = primary(ticker, start, end)
     except Exception as e:
-        log.warning("price_history failed for %s (%s)", ticker, type(e).__name__)
-        return []
+        log.warning("yfinance failed for %s (%s); falling back to Stooq", ticker, type(e).__name__)
+        rows = []
+    if not rows:
+        try:
+            rows = fallback(ticker, start, end)
+        except Exception as e:
+            log.warning("Stooq failed for %s (%s)", ticker, type(e).__name__)
+            rows = []
     ticker_rows = [r for r in rows if r["ticker"] == ticker]
     return sorted(ticker_rows, key=lambda r: r["date"])
 
 
-def fetch_prices(tickers: list[str], start: date, end: date, *, primary=fetch_yfinance,
-                 fallback=fetch_stooq) -> tuple[list[dict], list[str]]:
+def fetch_prices(tickers: list[str], start: date, end: date, *, primary=_fetch_yfinance_batch,
+                 fallback: PriceProvider = fetch_stooq) -> tuple[list[dict], list[str]]:
     try:
         rows, failed = primary(tickers, start, end)
     except Exception as e:

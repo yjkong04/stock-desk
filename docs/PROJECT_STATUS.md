@@ -93,9 +93,6 @@ ML scope was discussed and narrowed to fit what the data actually supports (see
 
 ## Pending (Phase 1 / early Phase 2)
 
-- [ ] Decide whether/how a `PriceProvider` interface should be formalized (currently yfinance and
-  Stooq are two free functions matched by the `fetch_prices(primary, fallback)` signature in
-  `desk/fetch/prices.py` — functional, but not yet a named, documented contract).
 - [ ] A real `StockholdersEquity` XBRL tag in `desk/fetch/edgar.py::FACT_TAGS` would unlock a
   non-approximate Price/Book ratio in `desk/valuation.py` (deliberately left out rather than
   approximated — see `valuation.missing_ratio_reasons()`).
@@ -123,6 +120,18 @@ ML scope was discussed and narrowed to fit what the data actually supports (see
 - `fce8d6e` — `fix(ui): lay out Research page section cards two-by-two`
 - `26bedc1` — `feat(ui): add Research page for any US-listed ticker`
 - `8ab3156` — `feat(data): search SEC-registered US tickers by name or symbol`
+
+## Addendum (2026-12-03)
+
+- [x] **`PriceProvider` interface formalized** (decision 0006): `desk/fetch/prices.py` now
+  defines a `PriceProvider` `Protocol` (single-ticker: `(ticker, start, end) -> list[dict]`).
+  `fetch_yfinance` changed from a batch to a single-ticker function conforming to the protocol
+  (the batch HTTP call is kept as a private `_fetch_yfinance_batch` helper used only by
+  `fetch_prices`'s nightly-job default); `fetch_stooq` already conformed. `price_history` now
+  calls `primary`/`fallback` directly as single-ticker providers instead of delegating through
+  `fetch_prices`. No schema change, no behavior change to the nightly job. Full suite (excluding
+  `tests/test_training.py`, which needs `sklearn` not installed in this environment) passes:
+  255/255.
 
 ## Next recommended task
 
