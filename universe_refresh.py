@@ -1,0 +1,187 @@
+"""Batch refresh of screening data for the universe candidate list (Phase 4, Sub-project A).
+
+Two independent kinds, run separately because they have very different cost and natural update
+frequency -- see docs/superpowers/specs/2026-12-03-universe-screening-pipeline-design.md section
+5:
+
+  universe_refresh.py --kind price         (cheap, run daily)
+  universe_refresh.py --kind fundamentals  (expensive, run weekly)
+
+Each mirrors nightly.py's shape: a Deps dataclass for injected fetchers, a run()/_run() split so
+the lock is always released, and one try/except per ticker so a single bad ticker never aborts
+the whole run.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import sys
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Callable
+
+from desk import clock, config, db, lock, signals, valuation
+from desk.fetch import company, prices, throttle
+from desk.fetch.edgar import Edgar
+
+CANDIDATES_PATH = config.DATA_DIR / "universe" / "sp500_constituents.csv"
+PRICE_LOCK_PATH = config.DATA_DIR / "universe_price.lock"
+FUNDAMENTALS_LOCK_PATH = config.DATA_DIR / "universe_fundamentals.lock"
+
+
+def load_candidates(path: Path = CANDIDATES_PATH) -> list[dict]:
+    with open(path, newline="") as f:
+        return [{"ticker": db.normalize_ticker(row["ticker"]), "name": row["name"]}
+                for row in csv.DictReader(f)]
+
+
+@dataclass
+class Deps:
+    fetch_prices: Callable = prices.fetch_prices
+    edgar: Edgar | None = None
+    company_overview: Callable = company.overview
+    edgar_limiter: "throttle.RateLimiter | None" = None
+    yfinance_limiter: "throttle.RateLimiter | None" = None
+
+
+def default_deps() -> Deps:
+    try:
+        edgar = Edgar(config.SEC_USER_AGENT)
+    except Exception:
+        edgar = None
+    return Deps(edgar=edgar,
+                edgar_limiter=throttle.RateLimiter(config.UNIVERSE_EDGAR_CALLS_PER_SECOND),
+                yfinance_limiter=throttle.RateLimiter(config.UNIVERSE_YFINANCE_CALLS_PER_SECOND))
+
+
+def run_price(*, now, db_path, lock_path, deps: Deps) -> str:
+    if not lock.acquire(lock_path, now):
+        return "locked"
+    try:
+        return _run_price(now=now, db_path=db_path, deps=deps)
+    finally:
+        lock.release(lock_path)
+
+
+def _run_price(*, now, db_path, deps: Deps) -> str:
+    conn = db.connect(db_path)
+    try:
+        candidates = load_candidates(CANDIDATES_PATH)
+        db.upsert_universe_candidates(conn, candidates, now)
+        tickers = db.universe_candidate_tickers(conn)
+        run_id = db.create_universe_run(conn, "price", now)
+        day = now.date()
+
+        by_start: dict = {}
+        for t in tickers:
+            last = db.last_price_date(conn, t)
+            start = (day - timedelta(days=config.PRICE_HISTORY_DAYS) if last is None
+                     else min(last + timedelta(days=1), day - timedelta(days=10)))
+            by_start.setdefault(start, []).append(t)
+        rows_all, failed_fetch = [], []
+        for start, ts in by_start.items():
+            r, f = deps.fetch_prices(ts, start, day)
+            rows_all += r
+            failed_fetch += f
+        db.upsert_prices(conn, rows_all)
+
+        ok = 0
+        metric_rows = []
+        retrieved = clock.iso(now)
+        for t in tickers:
+            if t in failed_fetch:
+                db.record_universe_ticker(conn, run_id, t, "failed", "no price data")
+                continue
+            try:
+                sig = signals.compute_for_ticker(conn, t, day)
+                if not sig:
+                    db.record_universe_ticker(conn, run_id, t, "failed", "not enough price history yet")
+                    continue
+                for key, value in sig.items():
+                    metric_rows.append({"ticker": t, "metric_key": key, "value": value,
+                                        "category": "quantitative_risk", "as_of": day.isoformat(),
+                                        "source": "yfinance", "retrieved_at": retrieved})
+                db.record_universe_ticker(conn, run_id, t, "ok")
+                ok += 1
+            except Exception as e:
+                db.record_universe_ticker(conn, run_id, t, "failed", f"{type(e).__name__}: {str(e)[:200]}")
+        db.upsert_universe_metrics(conn, metric_rows)
+
+        status = "ok" if ok == len(tickers) else ("failed" if ok == 0 else "partial")
+        if not tickers:
+            status = "failed"
+        db.finish_universe_run(conn, run_id, status, None, clock.utcnow())
+        return status
+    finally:
+        conn.close()
+
+
+def run_fundamentals(*, now, db_path, lock_path, deps: Deps) -> str:
+    if not lock.acquire(lock_path, now):
+        return "locked"
+    try:
+        return _run_fundamentals(now=now, db_path=db_path, deps=deps)
+    finally:
+        lock.release(lock_path)
+
+
+def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
+    conn = db.connect(db_path)
+    try:
+        candidates = load_candidates(CANDIDATES_PATH)
+        db.upsert_universe_candidates(conn, candidates, now)
+        tickers = db.universe_candidate_tickers(conn)
+        run_id = db.create_universe_run(conn, "fundamentals", now)
+
+        ok = 0
+        metric_rows = []
+        retrieved = clock.iso(now)
+        for t in tickers:
+            try:
+                deps.edgar_limiter.wait()
+                fundamentals = throttle.call_with_backoff(
+                    deps.edgar.fundamentals, t, retryable=(ConnectionError, TimeoutError))
+                deps.yfinance_limiter.wait()
+                overview = throttle.call_with_backoff(deps.company_overview, t)
+                market_cap = overview.get("market_cap")
+                ratios = valuation.compute_ratios(fundamentals, market_cap)
+                for key, ratio in ratios.items():
+                    metric_rows.append({"ticker": t, "metric_key": key, "value": ratio["value"],
+                                        "category": ratio["category"], "as_of": ratio["as_of"],
+                                        "source": "edgar", "retrieved_at": retrieved})
+                if market_cap is not None:
+                    metric_rows.append({"ticker": t, "metric_key": "market_cap", "value": market_cap,
+                                        "category": "market_cap", "as_of": None,
+                                        "source": "yfinance", "retrieved_at": retrieved})
+                db.record_universe_ticker(conn, run_id, t, "ok")
+                ok += 1
+            except Exception as e:
+                db.record_universe_ticker(conn, run_id, t, "failed", f"{type(e).__name__}: {str(e)[:200]}")
+        db.upsert_universe_metrics(conn, metric_rows)
+
+        status = "ok" if ok == len(tickers) else ("failed" if ok == 0 else "partial")
+        if not tickers:
+            status = "failed"
+        db.finish_universe_run(conn, run_id, status, None, clock.utcnow())
+        return status
+    finally:
+        conn.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--kind", choices=["price", "fundamentals"], required=True)
+    args = parser.parse_args()
+    now = clock.utcnow()
+    if args.kind == "price":
+        status = run_price(now=now, db_path=config.DB_PATH, lock_path=PRICE_LOCK_PATH, deps=default_deps())
+    else:
+        status = run_fundamentals(now=now, db_path=config.DB_PATH, lock_path=FUNDAMENTALS_LOCK_PATH,
+                                  deps=default_deps())
+    print(f"{clock.iso(now)} universe_refresh --kind {args.kind}: {status}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

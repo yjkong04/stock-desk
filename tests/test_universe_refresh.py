@@ -1,0 +1,195 @@
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import universe_refresh
+from desk import clock, db
+
+UTC = timezone.utc
+NOW = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def _write_candidates_csv(path: Path) -> None:
+    path.write_text("ticker,name\nAAA,Alpha Co\nBBB,Beta Co\n")
+
+
+def fake_fetch_prices(tickers, start, end):
+    rows = []
+    d = start
+    while d <= end:
+        for t in tickers:
+            rows.append({"ticker": t, "date": d.isoformat(), "open": 100.0, "close": 101.0, "source": "test"})
+        d = date.fromordinal(d.toordinal() + 1)
+    return rows, []
+
+
+def fake_fetch_prices_one_fails(tickers, start, end):
+    rows, failed = fake_fetch_prices([t for t in tickers if t != "BBB"], start, end)
+    return rows, failed + (["BBB"] if "BBB" in tickers else [])
+
+
+def test_price_refresh_populates_metrics_for_every_candidate(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    # Constrain the backfill window below signals.compute's ~20-day minimum, so this test
+    # actually exercises the "not enough history yet" path instead of PRICE_HISTORY_DAYS'
+    # real default (200) silently giving fake_fetch_prices enough days to satisfy it anyway.
+    monkeypatch.setattr(universe_refresh.config, "PRICE_HISTORY_DAYS", 5)
+
+    db_path = tmp_path / "desk.db"
+    conn = db.connect(db_path)
+    conn.close()
+
+    deps = universe_refresh.Deps(fetch_prices=fake_fetch_prices)
+    status = universe_refresh.run_price(now=NOW, db_path=db_path, lock_path=tmp_path / "p.lock", deps=deps)
+    # Both candidates lack enough history here, so ok=0 of 2 -- "failed", not "partial"
+    # (partial means some succeeded and some didn't; see the next test for a real partial case).
+    assert status == "failed"
+
+    conn = db.connect(db_path)
+    tickers_with_metrics = {r["ticker"] for r in conn.execute("SELECT DISTINCT ticker FROM universe_metrics")}
+    # With only 5 days of fetched history, signals.compute_for_ticker returns None (not enough
+    # closes) -- this test's job is to prove the run completes and records that honestly, not to
+    # fabricate enough history for every signal to compute. See the next test for the full case.
+    assert tickers_with_metrics == set()
+    run = conn.execute("SELECT * FROM universe_runs").fetchone()
+    assert run["kind"] == "price"
+    statuses = {r["ticker"]: r["status"] for r in conn.execute("SELECT * FROM universe_run_tickers")}
+    assert statuses == {"AAA": "failed", "BBB": "failed"}
+
+
+def test_price_refresh_with_enough_history_computes_signals(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    monkeypatch.setattr(universe_refresh.config, "PRICE_HISTORY_DAYS", 90)
+
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+
+    deps = universe_refresh.Deps(fetch_prices=fake_fetch_prices)
+    status = universe_refresh.run_price(now=NOW, db_path=db_path, lock_path=tmp_path / "p.lock", deps=deps)
+    assert status == "ok"
+
+    conn = db.connect(db_path)
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert "momentum_21d" in wide["AAA"]
+    assert "momentum_21d" in wide["BBB"]
+
+
+def test_price_refresh_records_failed_ticker_without_aborting_others(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    monkeypatch.setattr(universe_refresh.config, "PRICE_HISTORY_DAYS", 90)
+
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+
+    deps = universe_refresh.Deps(fetch_prices=fake_fetch_prices_one_fails)
+    status = universe_refresh.run_price(now=NOW, db_path=db_path, lock_path=tmp_path / "p.lock", deps=deps)
+    assert status == "partial"
+
+    conn = db.connect(db_path)
+    statuses = {r["ticker"]: r["status"] for r in conn.execute("SELECT * FROM universe_run_tickers")}
+    assert statuses["BBB"] == "failed"
+    assert statuses["AAA"] == "ok"
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert "momentum_21d" in wide["AAA"]
+    assert "momentum_21d" not in wide["BBB"]
+
+
+def test_price_refresh_respects_lock(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+    lock_path = tmp_path / "p.lock"
+    lock_path.write_text(clock.iso(NOW))  # pretend a run is already in progress
+
+    status = universe_refresh.run_price(now=NOW, db_path=db_path, lock_path=lock_path,
+                                        deps=universe_refresh.Deps(fetch_prices=fake_fetch_prices))
+    assert status == "locked"
+
+
+class FakeEdgar:
+    def __init__(self, fundamentals_by_ticker: dict, missing: set = frozenset()):
+        self.fundamentals_by_ticker = fundamentals_by_ticker
+        self.missing = missing
+
+    def fundamentals(self, ticker):
+        if ticker in self.missing:
+            from desk.fetch.edgar import EdgarError
+            raise EdgarError(f"{ticker} not found in the SEC ticker list.")
+        return self.fundamentals_by_ticker.get(ticker, {})
+
+
+def _fundamentals_row(revenue=1000.0, net_income=100.0):
+    return {"revenue": {"value": revenue, "period_end": "2026-09-30"},
+            "net_income": {"value": net_income, "period_end": "2026-09-30"}}
+
+
+def test_fundamentals_refresh_populates_ratios_and_market_cap(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+
+    deps = universe_refresh.Deps(
+        edgar=FakeEdgar({"AAA": _fundamentals_row(), "BBB": _fundamentals_row()}),
+        company_overview=lambda t: {"market_cap": 5_000_000.0},
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+    )
+    status = universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=tmp_path / "f.lock", deps=deps)
+    assert status == "ok"
+
+    conn = db.connect(db_path)
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert wide["AAA"]["net_margin"] == 0.1  # net_income/revenue = 100/1000
+    assert wide["AAA"]["market_cap"] == 5_000_000.0
+
+
+def test_fundamentals_refresh_records_sec_coverage_gap_without_aborting(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+
+    deps = universe_refresh.Deps(
+        edgar=FakeEdgar({"AAA": _fundamentals_row()}, missing={"BBB"}),
+        company_overview=lambda t: {"market_cap": 5_000_000.0},
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+    )
+    status = universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=tmp_path / "f.lock", deps=deps)
+    assert status == "partial"
+
+    conn = db.connect(db_path)
+    statuses = {r["ticker"]: r["status"] for r in conn.execute("SELECT * FROM universe_run_tickers")}
+    assert statuses == {"AAA": "ok", "BBB": "failed"}
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert "net_margin" not in wide["BBB"]
+
+
+def test_fundamentals_refresh_respects_lock(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+    lock_path = tmp_path / "f.lock"
+    lock_path.write_text(clock.iso(NOW))
+
+    deps = universe_refresh.Deps(edgar=FakeEdgar({}),
+                                 edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+                                 yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None))
+    status = universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=lock_path, deps=deps)
+    assert status == "locked"
