@@ -90,6 +90,27 @@ did not surface any EDGAR coverage gaps to document — that risk (e.g. ADRs or 
 tickers with no SEC filer) remains real for the full 503-ticker list and should be watched on
 the first full run.
 
+## Screening universe (Phase 4, Sub-project A)
+
+- **Candidate list**: `data/universe/sp500_constituents.csv`, a bundled, user-editable snapshot
+  of S&P 500 constituents (sourced once from Wikipedia's "List of S&P 500 companies"; see that
+  file's commit history for the snapshot date). Replacing this file changes what gets screened —
+  it is not fetched live.
+- **Refresh cadence**: price-based signals daily (`universe_refresh.py --kind price`),
+  fundamentals + market cap weekly (`universe_refresh.py --kind fundamentals`) — split because
+  fundamentals only change quarterly at most while price signals change daily, and fundamentals
+  are the expensive, one-request-per-ticker call.
+- **Rate limiting**: `desk/fetch/throttle.py`, defaults in `desk/config.py`
+  (`UNIVERSE_EDGAR_CALLS_PER_SECOND`, `UNIVERSE_YFINANCE_CALLS_PER_SECOND`) — see the real timing
+  check above for why the current defaults are not a bottleneck worth loosening yet.
+- **Scheduling**: `scripts/install_launchd.py` writes (but does not activate)
+  `com.stockdesk.universe-price` and `com.stockdesk.universe-fundamentals` launchd jobs, mirroring
+  the existing nightly job's opt-in activation step.
+- **Run tracking**: `universe_runs`/`universe_run_tickers` — dedicated tables, kept separate from
+  the existing `runs`/`run_tickers` (which have a `CHECK` constraint on `kind` and several other
+  tables' foreign keys into them) rather than widened to cover this. These do not currently
+  appear on the Run Log page.
+
 ## News
 
 ### Finnhub

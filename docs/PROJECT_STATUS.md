@@ -58,6 +58,16 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   PR #1's trend chart, reintroduced via this new code path — fixed with a regression test. See
   `docs/decisions/0005-composite-scoring.md`.
 
+- [x] **Universe + screening data pipeline** (Phase 4, Sub-project A): `universe_refresh.py`
+  (`--kind price` daily, `--kind fundamentals` weekly) populates `universe_candidates`/
+  `universe_metrics` for the bundled S&P 500 candidate list, reusing `desk/signals.py` and
+  `desk/valuation.py` unchanged. New `desk/fetch/throttle.py` rate-limits EDGAR/yfinance calls
+  that were previously unthrottled. Real timing check: a full refresh is ~8.6 minutes (not the
+  spec's original 15-20 minute estimate). No UI yet — this is the data layer Sub-project B (the
+  Screening page) will be built against via `db.universe_metrics_wide()`. See
+  `docs/superpowers/specs/2026-12-03-universe-screening-pipeline-design.md` and
+  `docs/superpowers/plans/2026-12-03-universe-screening-pipeline.md`.
+
 ## In progress
 
 - Nothing currently in progress.
@@ -153,9 +163,18 @@ errors that have nothing to do with this project — confirmed `.venv` has every
 
 ## Next recommended task
 
-Two independent threads, either is reasonable to pick up next:
+Three independent threads, either is reasonable to pick up next:
 
-1. **Phase 3 continuation**: linear regression scoring almost identically to Ridge (see above)
+1. **Phase 4, Sub-project B (Screening page UI)** — now unblocked: the universe pipeline
+   (Sub-project A, above) is built, tested, and timing-verified against real data. Build the
+   Streamlit Screening page against `db.universe_metrics_wide()` per
+   `docs/superpowers/specs/2026-12-03-universe-screening-pipeline-design.md` §10 — configurable
+   filters, a results table, missing-data shown honestly, and a way to add a result to the
+   watchlist. Before building it, run a real `universe_refresh.py --kind price` and `--kind
+   fundamentals` once against the real `data/desk.db` so there's real cached data to design the
+   UI against (both jobs are write-only until manually run or scheduled — see
+   `scripts/install_launchd.py`).
+2. **Phase 3 continuation**: linear regression scoring almost identically to Ridge (see above)
    is evidence the bottleneck is weak signal in the current price-only features, not model
    complexity or regularization strength — so the next modeling step should be either (a)
    re-running this same evaluation as nightly price history accumulates past ~118 trading days,
@@ -163,9 +182,8 @@ Two independent threads, either is reasonable to pick up next:
    adding genuinely new features once there's a safe source for them (fundamentals are still
    blocked on point-in-time persistence). Tuning Ridge's `alpha` further is *not* the
    recommended next move — this evaluation already shows that's not where the problem is.
-2. **Phase 1 wrap-up**: verify the Investment Score section against real tickers in a browser
+3. **Phase 1 wrap-up**: verify the Investment Score section against real tickers in a browser
    with a few same-sector watchlist tickers actually populated — the sector-adjusted-vs-fallback
    path is only covered by `AppTest`/unit tests with injected fake peers; nobody has confirmed
    the real peer-count/labeling behaves sensibly when the watchlist genuinely has 2+ tickers in
-   the same real yfinance sector string. After that, Stock Discovery/Screening (`CLAUDE.md` §3A,
-   Phase 4) is the next unbuilt functional area.
+   the same real yfinance sector string.
