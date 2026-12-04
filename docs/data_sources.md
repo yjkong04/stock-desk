@@ -59,6 +59,37 @@ complete" by default.
 - **Authoritative for**: reported US company financial figures, per `CLAUDE.md` §4 — prefer this
   over any third-party aggregator once fundamentals/ratios work (Phase 2) begins.
 
+### Universe fundamentals refresh — real timing check (2026-12-03)
+
+Ran `universe_refresh.run_fundamentals` against a real 50-ticker subset of
+`data/universe/sp500_constituents.csv` (the first 50 rows, `/tmp/sp500_subset_50.csv`), against
+a throwaway database (`DESK_DATA_DIR=/tmp/universe_timing_check/data`), using the real
+`SEC_USER_AGENT` from this repo's `.env`, with `UNIVERSE_EDGAR_CALLS_PER_SECOND=2.0` and
+`UNIVERSE_YFINANCE_CALLS_PER_SECOND=1.0` (the defaults in `desk/config.py`) and
+`universe_refresh.default_deps()` (real `Edgar` and `desk.fetch.company.overview`, not fakes).
+
+Result: `ok` in `50.8` seconds for 50 tickers (`1.02` seconds/ticker). All 50 tickers in the
+subset (including `GOOG`/`GOOGL` dual-class shares) completed with status `ok` and no EDGAR
+coverage gaps or yfinance failures — `universe_run_tickers` shows zero `failed` rows for this
+run. Extrapolating linearly to the full ~503-ticker list: `~503 * 1.02s ≈ 513s ≈ 8.6 minutes`.
+
+This **revises the spec's original 15–20 minute estimate downward** — a full run is roughly
+8–9 minutes, not 15–20, under real network conditions on 2026-12-03. The per-ticker time
+(~1.02s) lines up almost exactly with the `UNIVERSE_YFINANCE_CALLS_PER_SECOND=1.0` floor (one
+yfinance call per ticker, minimum 1.0s apart) — i.e. the yfinance rate limit, not EDGAR's or
+actual network latency, is the binding constraint for this run. The EDGAR limiter
+(`UNIVERSE_EDGAR_CALLS_PER_SECOND=2.0`) never visibly added wait time here, since each EDGAR
+call's own round-trip latency was apparently already close to or above its 0.5s floor.
+
+Because the result is comfortably faster than planned for, there is no correctness or
+reliability reason to loosen the current rate limits — they are not causing a problem. If
+faster full runs become desirable, `UNIVERSE_YFINANCE_CALLS_PER_SECOND` is the one to raise
+first (it is the observed bottleneck), but doing so is a tuning decision for the orchestrator/
+user, not something this check changes on its own. No tickers failed in this run, so this check
+did not surface any EDGAR coverage gaps to document — that risk (e.g. ADRs or non-equity
+tickers with no SEC filer) remains real for the full 503-ticker list and should be watched on
+the first full run.
+
 ## News
 
 ### Finnhub
