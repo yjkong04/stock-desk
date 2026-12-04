@@ -154,7 +154,14 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                     metric_rows.append({"ticker": t, "metric_key": "market_cap", "value": market_cap,
                                         "category": "market_cap", "as_of": None,
                                         "source": "yfinance", "retrieved_at": retrieved})
-                db.record_universe_ticker(conn, run_id, t, "ok")
+                # EDGAR succeeding is enough to call this ticker "ok" -- market_cap is a separate,
+                # independently-failing source (yfinance's unreliable .info scraping; see
+                # docs/data_sources.md). But "ok" must not silently mean "everything succeeded":
+                # a missing market_cap also means price_to_sales was never computable (it needs
+                # both), so note it on the run record rather than letting a status check alone
+                # imply full coverage.
+                note = None if market_cap is not None else "market_cap unavailable (yfinance) -- price_to_sales not computed"
+                db.record_universe_ticker(conn, run_id, t, "ok", note)
                 ok += 1
             except Exception as e:
                 db.record_universe_ticker(conn, run_id, t, "failed", f"{type(e).__name__}: {str(e)[:200]}")

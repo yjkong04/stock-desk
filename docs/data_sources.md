@@ -110,6 +110,13 @@ the first full run.
   the existing `runs`/`run_tickers` (which have a `CHECK` constraint on `kind` and several other
   tables' foreign keys into them) rather than widened to cover this. These do not currently
   appear on the Run Log page.
+- **`status='ok'` does not mean every field succeeded.** `universe_run_tickers.status='ok'` for a
+  `fundamentals` run means EDGAR fundamentals were fetched successfully — it does not guarantee
+  `market_cap` (a separate, independently-failing yfinance call) also succeeded. When it doesn't,
+  that ticker's row still gets an `error` note (e.g. `"market_cap unavailable (yfinance) --
+  price_to_sales not computed"`) even though `status` stays `'ok'`, since the EDGAR-derived
+  ratios are genuinely usable. Check `error`, not just `status`, before assuming full coverage for
+  a ticker.
 
 ## News
 

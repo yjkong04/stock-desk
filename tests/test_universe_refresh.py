@@ -154,6 +154,37 @@ def test_fundamentals_refresh_populates_ratios_and_market_cap(tmp_path, monkeypa
     assert wide["AAA"]["market_cap"] == 5_000_000.0
 
 
+def test_fundamentals_refresh_notes_missing_market_cap_even_though_edgar_succeeded(tmp_path, monkeypatch):
+    # EDGAR fundamentals succeed, but yfinance's overview comes back empty (its documented
+    # failure mode -- company.overview never raises, it degrades to all-None fields). The ticker
+    # should still be "ok" (EDGAR data is genuinely usable), but the gap must be visible on the
+    # run record, not silently implied as full success.
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+
+    deps = universe_refresh.Deps(
+        edgar=FakeEdgar({"AAA": _fundamentals_row(), "BBB": _fundamentals_row()}),
+        company_overview=lambda t: {"market_cap": None},  # company.overview's real failure shape
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+    )
+    status = universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=tmp_path / "f.lock", deps=deps)
+    assert status == "ok"
+
+    conn = db.connect(db_path)
+    rows = {r["ticker"]: r["error"] for r in conn.execute(
+        "SELECT ticker, error FROM universe_run_tickers WHERE status='ok'")}
+    assert rows["AAA"] and "market_cap" in rows["AAA"]
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert "net_margin" in wide["AAA"]  # EDGAR-derived ratios still present
+    assert "market_cap" not in wide["AAA"]  # never fabricated
+    assert "price_to_sales" not in wide["AAA"]  # needs market_cap -- correctly absent, not 0
+
+
 def test_fundamentals_refresh_records_sec_coverage_gap_without_aborting(tmp_path, monkeypatch):
     csv_path = tmp_path / "candidates.csv"
     _write_candidates_csv(csv_path)
