@@ -1,4 +1,6 @@
-data/
+data/*
+!data/universe/
+!data/universe/**
 .env
 __pycache__/
 *.pyc

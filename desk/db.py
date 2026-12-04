@@ -57,6 +57,22 @@ CREATE TABLE IF NOT EXISTS digests (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS research_notes (
   ticker TEXT PRIMARY KEY, notes TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS universe_candidates (
+  ticker TEXT PRIMARY KEY, name TEXT NOT NULL, added_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS universe_metrics (
+  ticker TEXT NOT NULL, metric_key TEXT NOT NULL, value REAL NOT NULL,
+  category TEXT NOT NULL, as_of TEXT, source TEXT NOT NULL, retrieved_at TEXT NOT NULL,
+  PRIMARY KEY (ticker, metric_key));
+CREATE TABLE IF NOT EXISTS universe_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('price','fundamentals')),
+  started_at TEXT NOT NULL, finished_at TEXT,
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','ok','partial','failed')),
+  notes TEXT);
+CREATE TABLE IF NOT EXISTS universe_run_tickers (
+  run_id INTEGER NOT NULL REFERENCES universe_runs(id), ticker TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ok','failed')), error TEXT,
+  PRIMARY KEY (run_id, ticker));
 """
 
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
@@ -282,3 +298,71 @@ def latest_macro(conn) -> dict[str, dict]:
         out[sid] = {"date": rows[0]["date"], "value": rows[0]["value"],
                     "previous": rows[1]["value"] if len(rows) > 1 else None}
     return out
+
+
+# --- universe (screening candidates and cached metrics) -------------------
+def upsert_universe_candidates(conn, rows: list[dict], now: datetime) -> None:
+    """Each row is {"ticker", "name"}. `added_at` is set only the first time a ticker appears;
+    re-upserting an already-known ticker updates its name (in case it changed) but leaves
+    added_at untouched, so it keeps meaning "first seen," not "last refreshed."."""
+    for r in rows:
+        conn.execute(
+            "INSERT INTO universe_candidates (ticker, name, added_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(ticker) DO UPDATE SET name=excluded.name",
+            (r["ticker"], r["name"], clock.iso(now)),
+        )
+    conn.commit()
+
+
+def universe_candidate_tickers(conn) -> list[str]:
+    return [r["ticker"] for r in conn.execute("SELECT ticker FROM universe_candidates ORDER BY ticker")]
+
+
+def upsert_universe_metrics(conn, rows: list[dict]) -> None:
+    """Each row is {"ticker","metric_key","value","category","as_of","source","retrieved_at"}.
+    Re-fetching a metric overwrites its prior value and retrieved_at -- there is no history kept
+    per metric, only the latest known value (unlike `prices`, which is append-only by date)."""
+    conn.executemany(
+        "INSERT INTO universe_metrics (ticker, metric_key, value, category, as_of, source, retrieved_at) "
+        "VALUES (:ticker, :metric_key, :value, :category, :as_of, :source, :retrieved_at) "
+        "ON CONFLICT(ticker, metric_key) DO UPDATE SET value=excluded.value, category=excluded.category, "
+        "as_of=excluded.as_of, source=excluded.source, retrieved_at=excluded.retrieved_at",
+        rows,
+    )
+    conn.commit()
+
+
+def universe_metrics_wide(conn) -> list[dict]:
+    """One dict per candidate ticker: {"ticker", "name", <metric_key>: <value>, ...}. A ticker
+    with no cached metrics yet still appears (with just ticker/name) via the LEFT JOIN; a metric
+    that was never computed for a given ticker is simply absent from that ticker's dict -- never
+    None or 0 (CLAUDE.md section 4)."""
+    rows = conn.execute(
+        "SELECT c.ticker, c.name, m.metric_key, m.value FROM universe_candidates c "
+        "LEFT JOIN universe_metrics m ON m.ticker = c.ticker ORDER BY c.ticker"
+    ).fetchall()
+    by_ticker: dict[str, dict] = {}
+    for r in rows:
+        entry = by_ticker.setdefault(r["ticker"], {"ticker": r["ticker"], "name": r["name"]})
+        if r["metric_key"] is not None:
+            entry[r["metric_key"]] = r["value"]
+    return list(by_ticker.values())
+
+
+def create_universe_run(conn, kind: str, now: datetime) -> int:
+    cur = conn.execute("INSERT INTO universe_runs (kind, started_at) VALUES (?, ?)",
+                       (kind, clock.iso(now)))
+    conn.commit()
+    return cur.lastrowid
+
+
+def finish_universe_run(conn, run_id: int, status: str, notes: str | None, now: datetime) -> None:
+    conn.execute("UPDATE universe_runs SET status=?, notes=?, finished_at=? WHERE id=?",
+                 (status, notes, clock.iso(now), run_id))
+    conn.commit()
+
+
+def record_universe_ticker(conn, run_id: int, ticker: str, status: str, error: str | None = None) -> None:
+    conn.execute("INSERT OR REPLACE INTO universe_run_tickers (run_id, ticker, status, error) VALUES (?, ?, ?, ?)",
+                 (run_id, ticker, status, error))
+    conn.commit()
