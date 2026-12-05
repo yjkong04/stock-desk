@@ -63,10 +63,20 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   `universe_metrics` for the bundled S&P 500 candidate list, reusing `desk/signals.py` and
   `desk/valuation.py` unchanged. New `desk/fetch/throttle.py` rate-limits EDGAR/yfinance calls
   that were previously unthrottled. Real timing check: a full refresh is ~8.6 minutes (not the
-  spec's original 15-20 minute estimate). No UI yet — this is the data layer Sub-project B (the
-  Screening page) will be built against via `db.universe_metrics_wide()`. See
-  `docs/superpowers/specs/2026-12-03-universe-screening-pipeline-design.md` and
-  `docs/superpowers/plans/2026-12-03-universe-screening-pipeline.md`.
+  spec's original 15-20 minute estimate). Run for real against the live `data/desk.db`
+  (2026-12-05): 499/503 candidates got price signals (`BF.B`/`BRK.B` failed on a yfinance
+  ticker-format mismatch, `AES`/`TECH` too new for enough history), 501/503 got fundamentals
+  (same two format-mismatch failures), 484 have full ratio coverage. Honest, expected gaps, not
+  bugs.
+- [x] **Stock Discovery / Screening page** (Phase 4, Sub-project B): new "Screening" tab filters
+  the cached candidate universe (`db.universe_metrics_wide()`) by one `st.slider` per metric with
+  broad real coverage, defaulting to the full observed range so an untouched filter never
+  excludes a ticker — including one missing that metric entirely. No live fetches. Per-row "Add
+  to watchlist" reuses `db.add_ticker`. qa-reviewer caught two real bugs before commit: an exact
+  `==` range comparison that float rounding (display-unit scaling) could spuriously trip, and a
+  NaN-detection idiom that doesn't actually work in CPython — both fixed and regression-tested.
+  See `docs/superpowers/specs/2026-12-03-universe-screening-pipeline-design.md` section 10 for
+  the interface this was built against.
 
 ## In progress
 
@@ -165,15 +175,12 @@ errors that have nothing to do with this project — confirmed `.venv` has every
 
 Three independent threads, either is reasonable to pick up next:
 
-1. **Phase 4, Sub-project B (Screening page UI)** — now unblocked: the universe pipeline
-   (Sub-project A, above) is built, tested, and timing-verified against real data. Build the
-   Streamlit Screening page against `db.universe_metrics_wide()` per
-   `docs/superpowers/specs/2026-12-03-universe-screening-pipeline-design.md` §10 — configurable
-   filters, a results table, missing-data shown honestly, and a way to add a result to the
-   watchlist. Before building it, run a real `universe_refresh.py --kind price` and `--kind
-   fundamentals` once against the real `data/desk.db` so there's real cached data to design the
-   UI against (both jobs are write-only until manually run or scheduled — see
-   `scripts/install_launchd.py`).
+1. **Phase 4 wrap-up**: verify the Screening page against real tickers in a browser (so far only
+   `AppTest`-verified), and decide whether to activate the daily/weekly launchd jobs
+   (`scripts/install_launchd.py` writes but never activates them) so the cached data stays fresh
+   without a manual re-run. A natural follow-up once that's stable: sector-relative scoring
+   (`desk/scoring.py`) against the full ~500-candidate set, which finally has enough peers to
+   mostly avoid the absolute-threshold fallback the Research page still falls back to today.
 2. **Phase 3 continuation**: linear regression scoring almost identically to Ridge (see above)
    is evidence the bottleneck is weak signal in the current price-only features, not model
    complexity or regularization strength — so the next modeling step should be either (a)
