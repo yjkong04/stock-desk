@@ -366,3 +366,12 @@ def record_universe_ticker(conn, run_id: int, ticker: str, status: str, error: s
     conn.execute("INSERT OR REPLACE INTO universe_run_tickers (run_id, ticker, status, error) VALUES (?, ?, ?, ?)",
                  (run_id, ticker, status, error))
     conn.commit()
+
+
+def latest_universe_run(conn, kind: str) -> sqlite3.Row | None:
+    """Mirrors `latest_run` above, but filtered to one `universe_runs.kind` ("price" or
+    "fundamentals") -- unlike the old `runs` table, universe refreshes have two independent
+    cadences (section 5 of the universe/screening pipeline design doc), so "latest" only makes
+    sense per kind."""
+    return conn.execute("SELECT * FROM universe_runs WHERE kind=? ORDER BY id DESC LIMIT 1",
+                        (kind,)).fetchone()

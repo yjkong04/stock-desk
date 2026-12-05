@@ -184,3 +184,15 @@ def test_universe_run_lifecycle_records_tickers(tmp_path):
     tickers = {r["ticker"]: r["status"] for r in
                conn.execute("SELECT * FROM universe_run_tickers WHERE run_id=?", (run_id,))}
     assert tickers == {"AAPL": "ok", "XYZ": "failed"}
+
+
+def test_latest_universe_run_filters_by_kind(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    assert db.latest_universe_run(conn, "price") is None
+    price_run = db.create_universe_run(conn, "price", now)
+    db.finish_universe_run(conn, price_run, "ok", None, now)
+    fund_run = db.create_universe_run(conn, "fundamentals", now)
+    db.finish_universe_run(conn, fund_run, "ok", None, now)
+    assert db.latest_universe_run(conn, "price")["id"] == price_run
+    assert db.latest_universe_run(conn, "fundamentals")["id"] == fund_run

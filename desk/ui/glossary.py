@@ -67,6 +67,10 @@ GLOSSARY: dict[str, str] = {
     "relative_return_21d_vs_benchmark": "How much better or worse the stock did than the benchmark (SPY) "
                                         "over the last 21 trading days.",
 
+    # Screening page -- desk/ui/pages/screening_page.py.
+    "market_cap": "The total market value of all the company's outstanding shares (share price "
+                  "times shares outstanding).",
+
     # Score categories -- desk/scoring.py::CATEGORY_LABELS.
     "growth": "Is revenue and profit expanding over time?",
     "profitability": "How efficiently the company turns revenue into profit and cash.",

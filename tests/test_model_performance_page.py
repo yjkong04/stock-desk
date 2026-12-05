@@ -41,7 +41,7 @@ def test_model_performance_page_renders_with_enough_history(tmp_path, monkeypatc
     at = AppTest.from_file(app, default_timeout=30).run()
     assert not at.exception
 
-    texts = [m.value for m in at.tabs[6].markdown]
+    texts = [m.value for m in at.tabs[7].markdown]
     assert any("pooled rows" in t for t in texts)
     assert any("Walk-forward folds" in t for t in texts)
 
@@ -56,5 +56,5 @@ def test_model_performance_page_handles_empty_watchlist(tmp_path, monkeypatch):
     at = AppTest.from_file(app, default_timeout=30).run()
     assert not at.exception
 
-    texts = [m.value for m in at.tabs[6].markdown]
+    texts = [m.value for m in at.tabs[7].markdown]
     assert any("No watchlist tickers yet" in t for t in texts)
