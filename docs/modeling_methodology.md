@@ -90,10 +90,11 @@ Reproduce with: `price_features.build_dataset(conn, tickers, horizon=config.HORI
   signal here yet at this horizon, not necessarily with a flawed model. Re-run this evaluation
   periodically as history grows; don't treat the current numbers as final.
 
-## Mandatory validation rules (CLAUDE.md §5)
+## Mandatory validation rules
 
 Any model added to this project — baseline or otherwise — must follow these, enforced by
-`qa-reviewer` before integration:
+`qa-reviewer` before integration (CLAUDE.md's "Prevent data leakage" rule is the umbrella
+version of all of this):
 
 1. **No random train/test splits.** Time-series data must be split chronologically.
 2. **No future information in historical features.** A feature computed "as of" day T must be
@@ -108,11 +109,18 @@ Any model added to this project — baseline or otherwise — must follow these,
 ## Required evaluation metrics
 
 For return predictions: MAE, RMSE, directional accuracy, rank correlation, prediction-interval
-coverage. Directional accuracy is never reported alone (CLAUDE.md §5: a model can be right about
-direction often while still producing poor returns).
+coverage. Directional accuracy is never reported alone — a model can be right about direction
+often while still producing poor returns.
 
 For any strategy built on top of a model: cumulative return, annualized return/volatility, Sharpe
 ratio, Sortino ratio, max drawdown, turnover, transaction costs.
+
+## Backtesting requirements
+
+Any backtest built on top of a model must account for: transaction costs, slippage assumptions,
+dividends, stock splits, survivorship bias, look-ahead bias, delisted companies where relevant,
+and realistic rebalancing. Always distinguish theoretical model performance from realistic
+simulated investment performance — they are not the same number.
 
 ## Required baselines
 

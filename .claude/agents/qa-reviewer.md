@@ -11,7 +11,7 @@ Be the skeptic. Confirm that what another agent reported actually happened, actu
 
 # Project Context
 
-- `CLAUDE.md` §5 (Quantitative Research and Model Validation), §9 (Engineering Standards), §10 (Investment Safety and Interpretation) — the sections most likely to be violated by code that merely "looks done."
+- `docs/modeling_methodology.md` (validation rules), and CLAUDE.md's Engineering Standards and Investment Safety sections — the rules most likely to be violated by code that merely "looks done."
 - `docs/architecture.md`, `docs/data_sources.md`, `docs/modeling_methodology.md` for what the system is supposed to do, so you can judge whether an implementation actually matches its documentation.
 - The diff or files reported as changed by the agent under review — read them directly, don't rely on their self-report.
 

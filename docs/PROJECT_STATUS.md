@@ -47,7 +47,7 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   was added to smooth real seasonality once the mixing bug was fixed (`ca2ab7e`). See
   `docs/decisions/0004-historical-fundamentals.md`.
 
-- [x] **Composite investment-quality scoring** (PR #2, commit `b5904ac`): a CLAUDE.md §6
+- [x] **Composite investment-quality scoring** (PR #2, commit `b5904ac`): a `docs/scoring_methodology.md`
   composite score across Growth/Profitability/Financial health/Valuation/Quantitative & risk —
   `desk/scoring.py` scores each metric 0–100 via sector-relative percentile rank against
   same-sector watchlist peers (falling back to a labeled absolute-threshold curve when fewer

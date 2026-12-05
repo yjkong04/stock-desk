@@ -1,8 +1,27 @@
 # Data Sources
 
-Per `CLAUDE.md` §4: every source listed here has been evaluated for rate limits, API-key
-requirements, coverage, and reliability before being integrated. Nothing is assumed "free and
-complete" by default.
+Every source listed here has been evaluated for rate limits, API-key requirements, coverage, and
+reliability before being integrated. Nothing is assumed "free and complete" by default.
+
+## Policy (applies to every provider below and any new one)
+
+Before integrating a new provider: investigate its API, rate limits, key requirement, historical
+coverage, licensing/permitted usage, and reliability — document the limitations found.
+
+**Data integrity** — every important record retains source, ticker, metric, value, reporting
+period, publication/availability date, and retrieval timestamp. Distinguish fiscal-period-end
+date from filing date from the date information actually became public — critical for
+backtesting; never use information in a historical simulation before it would really have been
+available.
+
+**Missing and incorrect data** — never silently fill a missing value with zero or an average;
+never fabricate unavailable history; flag stale data and suspicious outliers; handle splits,
+dividends, ticker changes, and delistings correctly; communicate incomplete datasets explicitly
+rather than hiding the gap.
+
+**Caching** — cache to reduce API load, improve dashboard performance, and respect rate limits,
+with expiration tuned per data type (financial statements refresh far less often than live
+prices).
 
 ## Historical prices
 
