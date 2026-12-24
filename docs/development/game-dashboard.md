@@ -25,8 +25,15 @@ who was right. The redesign puts that loop first.
   picking more would always pay, which is the habit a trading game shouldn't teach.
 - **No odds.** Kalshi's percentage is a market price. This app has no market, so a card shows how often
   past calls at the same confidence were right, and only from 10 settled calls up.
-- **Only the open tab renders** (`st.tabs(on_change="rerun")`, hence `streamlit>=1.67`). Before, every
-  click ran all ten pages, including Research's live lookups.
+- **Only the open page runs.** Before, every click ran all ten pages, including Research's live lookups.
+- **Four pages on top, six under More.** Ten equal tabs hid the game among tools used once a week. The first
+  version kept them; Yejin asked for fewer. `st.navigation(position="hidden")` handles the pages and
+  `st.page_link` draws the menu, because Streamlit's own top menu can't sit inside the band.
+- **One database connection per browser session.** All windows used to share one, and with several open at once
+  that gave a wrong points total and an SQLite error. `st.cache_resource(scope="session")` fixes it.
+- **Still Streamlit.** Layout, type, color and the menu are free to change. What it holds back is motion and
+  instant response: every click goes to Python and redraws, so there is no swiping a card away or counting a score up.
+  That would take a separate web front end (for example React) over a small local API, with `desk/` unchanged.
 
 ## Limits
 

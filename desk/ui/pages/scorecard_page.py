@@ -11,29 +11,45 @@ from desk.ui.components import MINUS, card, esc, fmt_pct, fmt_points, label_with
 from desk.ui.glossary import GLOSSARY
 
 
-
 def leaderboard_html(rows: list[dict]) -> str:
-    return "".join(
-        f'<div class="sd-row{" sd-row-you" if r["name"] == "You" else ""}"><span>{i}. {esc(r["name"])}</span>'
-        f'<span class="sd-end">{fmt_points(r["points"])} pts<small>{r["accuracy"]:.0%} right</small></span></div>'
-        for i, r in enumerate(rows, 1))
+    """One bar per player around a shared zero line, so points lost point the other way."""
+    low, high = min(0, *(r["points"] for r in rows)), max(0, *(r["points"] for r in rows))
+    span = (high - low) or 1
+    lanes = []
+    for i, r in enumerate(rows, 1):
+        left, width = (min(0, r["points"]) - low) / span, abs(r["points"]) / span
+        lanes.append(
+            f'<div class="sd-lane{" sd-lane-you" if r["name"] == "You" else ""}">'
+            f'<span>{i}. {esc(r["name"])}<small>{r["accuracy"]:.0%} right</small></span>'
+            f'<span class="sd-lane-road"><span class="sd-lane-bar" style="left:min({left * 100:.1f}%, calc(100% - 4px));'
+            f'width:{width * 100:.1f}%"></span></span>'
+            f'<span class="sd-lane-end">{fmt_points(r["points"])} pts</span></div>')
+    return f'<div class="sd-race">{"".join(lanes)}</div>'
 
 
-def _leaderboard(conn) -> None:
+def headline(rows: list[dict]) -> str:
+    """States the comparison that matters: you against simply backing every call."""
+    points = {r["name"]: r["points"] for r in rows}
+    gap = points["You"] - points["Backs every AI call"]
+    if gap == 0:
+        return "You're level with the AI"
+    return f"You're {abs(gap)} points {'ahead of' if gap > 0 else 'behind'} the AI"
+
+
+def render_hero(conn, now: datetime) -> None:
     picks = game.settled_picks(conn)
-    with card("score-leaderboard"):
-        show('<p class="sd-card-title">Leaderboard</p>')
-        if picks.empty:
-            show('<p class="sd-muted">Your first pick settles after one week. Then you get ranked against simple '
-                 'rivals playing the same calls.</p>')
-            return
-        show(leaderboard_html(game.leaderboard(picks)))
-        show(f'<p class="sd-muted">Everyone is scored on the same {len(picks)} results from calls you decided. '
-             'If you can\'t beat "Backs every AI call", your filtering isn\'t adding anything yet.</p>')
+    if picks.empty:
+        show('<p class="sd-title">Scorecard</p><p class="sd-lede">Your first pick settles after one week. Then you get '
+             'ranked against simple rivals playing the same calls.</p>')
+        return
+    rows = game.leaderboard(picks)
+    show(f'<p class="sd-title">{headline(rows)}</p><p class="sd-lede">Everyone is scored on the same {len(picks)} '
+         'results from calls you decided. If you can\'t beat "Backs every AI call", your filtering isn\'t adding '
+         'anything yet. With few results, a gap can be luck.</p>')
+    show(leaderboard_html(rows))
 
 
 def render(conn, now: datetime) -> None:
-    _leaderboard(conn)
     show('<p class="sd-body">Every proposal is tracked, including ones you rejected or let expire, and compared '
          'with simply holding SPY over the same stretch. For a sell, beating SPY means the stock did worse than SPY.</p>')
     df = scorecard.outcome_frame(conn)

@@ -135,3 +135,8 @@ def show(markup: str) -> None:
 def card(key: str):
     """A container styled as a card via its generated `st-key-card-<key>` class."""
     return st.container(key=f"card-{key}")
+
+
+def panel(key: str):
+    """A white panel on the coloured band, styled via its generated `st-key-panel-<key>` class."""
+    return st.container(key=f"panel-{key}")

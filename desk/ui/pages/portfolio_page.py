@@ -8,7 +8,7 @@ import streamlit as st
 
 from desk import db, metrics, portfolio, splits
 from desk.ui import charts
-from desk.ui.components import card, esc, fmt_money, fmt_pct, fmt_signed_money, show, stat, tone
+from desk.ui.components import card, esc, fmt_money, fmt_pct, fmt_signed_money, show, stat
 
 
 def _settings(conn) -> None:
@@ -32,30 +32,36 @@ def _splits_since_trading(conn) -> list[tuple[str, str]]:
             for ex, ratio in db.splits_for(conn, r["ticker"]).items() if ex > r["d"]]
 
 
-def render(conn, now: datetime) -> None:
-    start = portfolio.starting_capital(conn)
-    eq = pd.read_sql_query("SELECT * FROM equity ORDER BY date", conn)
+def _equity(conn) -> pd.DataFrame:
+    return pd.read_sql_query("SELECT * FROM equity ORDER BY date", conn)
+
+
+def render_hero(conn, now: datetime) -> None:
+    start, eq = portfolio.starting_capital(conn), _equity(conn)
     if eq.empty:
-        with card("portfolio-empty"):
-            show(f'<p class="sd-body">The paper portfolio starts with {fmt_money(start, cents=False)} in cash. '
-                 'Its value shows up here after the first nightly run.</p>')
+        show(f'<p class="sd-title">Paper portfolio</p><p class="sd-lede">It starts with {fmt_money(start, cents=False)} '
+             'in cash. Its value shows up here after the first nightly run.</p>')
+        return
+    last = eq.iloc[-1]
+    ret, spy_ret = last["portfolio_value"] / start - 1, last["spy_value"] / start - 1
+    stats = [
+        stat("Paper portfolio", fmt_money(last["portfolio_value"], cents=False),
+             f"{fmt_signed_money(last['portfolio_value'] - start)} · {fmt_pct(ret)} since start"),
+        stat("Compared with SPY", fmt_pct(ret - spy_ret), f"SPY: {fmt_pct(spy_ret)} over the same time"),
+        stat("Worst drop from a peak", fmt_pct(metrics.max_drawdown(eq["portfolio_value"].tolist())),
+             "Also called max drawdown"),
+    ]
+    standing = "ahead of" if ret > spy_ret else "behind" if ret < spy_ret else "level with"
+    show(f'<p class="sd-title">You\'re {standing} the market</p>'
+         f'<div class="sd-stats">{"".join(f"<div>{s}</div>" for s in stats)}</div>')
+
+
+def render(conn, now: datetime) -> None:
+    eq = _equity(conn)
+    if eq.empty:
         _settings(conn)
         return
-
     last = eq.iloc[-1]
-    ret = last["portfolio_value"] / start - 1
-    spy_ret = last["spy_value"] / start - 1
-    c1, c2, c3 = st.columns(3)
-    with c1, card("pf-value"):
-        show(stat("Paper portfolio", fmt_money(last["portfolio_value"], cents=False),
-                  f"{fmt_signed_money(last['portfolio_value'] - start)} · {fmt_pct(ret)} since start", tone(ret)))
-    with c2, card("pf-vs-spy"):
-        show(stat("Compared with SPY", fmt_pct(ret - spy_ret), f"SPY: {fmt_pct(spy_ret)} over the same time",
-                  tone(ret - spy_ret)))
-    with c3, card("pf-drawdown"):
-        show(stat("Worst drop from a peak", fmt_pct(metrics.max_drawdown(eq["portfolio_value"].tolist())),
-                  "Also called max drawdown"))
-
     with card("pf-chart"):
         rng = st.segmented_control("Range", list(charts.RANGES), default="3M", key="equity-range",
                                    label_visibility="collapsed", persist_state="session") or "3M"

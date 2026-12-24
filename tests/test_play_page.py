@@ -4,7 +4,7 @@ import pytest
 
 from desk import config, db, game
 from desk.ui.pages import play_page
-from tests.helpers import make_proposal, open_app, seed_prices
+from tests.helpers import current_page, make_proposal, open_app, seed_prices
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_locking_a_call_decided_elsewhere_does_not_overwrite_it(conn):
 def test_empty_state_leads_to_practice(conn):
     at = open_app()
     _click(at, "to-practice")
-    assert at.session_state["page"] == "Practice"
+    assert current_page(at) == "practice"
     assert any("Practice needs stored prices" in m.value for m in at.markdown)
 
 
@@ -96,3 +96,22 @@ def test_an_overdue_result_says_it_is_waiting_for_prices(conn):
     pick = game.open_picks(conn, date(2026, 12, 24))[0]
     assert "Waiting for prices, was due Nov 10" in play_page.in_play_html(pick, date(2026, 12, 24))
     assert "Next result Nov 10" in play_page.in_play_html(pick, date(2026, 11, 5))
+
+
+def test_one_call_on_stage_with_the_others_a_click_away(conn):
+    first, second = make_proposal(conn, ticker="AAA"), make_proposal(conn, ticker="BBB")
+    at = open_app()
+    assert any("Will BBB beat SPY?" in m.value for m in at.markdown)
+    at.button_group(key="featured-call").set_value(first).run()
+    assert not at.exception
+    assert any("Will AAA beat SPY?" in m.value for m in at.markdown)
+    _click(at, f"yes-{first}")
+    _click(at, f"lock-{first}")
+    assert _status(conn, first)[0] == "approved"
+    assert any(b.key == f"yes-{second}" for b in at.button)  # the next call takes its place
+
+
+def test_ladder_fills_up_to_the_total():
+    assert play_page.ladder_html(-140).count("width:0%") == 5 and "190 points to go" in play_page.ladder_html(-140)
+    assert "width:50%" in play_page.ladder_html(100) and "50 points to go" in play_page.ladder_html(100)
+    assert play_page.ladder_html(600).count("width:100%") == 5

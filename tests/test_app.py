@@ -3,9 +3,9 @@ from pathlib import Path
 import pytest
 
 from desk import config
-from tests.helpers import open_app
+from tests.helpers import go_to, open_app
 
-PAGES = ["Play", "Practice", "Scorecard", "Portfolio", "Watchlist", "Research", "Screening", "Models", "Holdings",
+PAGES = ["Play", "Practice", "Scorecard", "Portfolio", "Watchlist", "Research", "Screening", "Holdings", "Models",
          "Run log"]
 
 
@@ -17,7 +17,37 @@ def test_every_page_renders_on_an_empty_database(page, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
     at = open_app(page)
     assert not at.exception
-    assert [t.label for t in at.tabs] == PAGES
+    links = [link.proto.label.split("**")[1] if "**" in link.proto.label else link.proto.label
+             for link in at.get("page_link")]
+    assert links == PAGES  # every page is one or two clicks away from every other
+    menu = [link.proto.label for link in at.get("popover")[0].get("page_link")]
+    assert len(menu) == 6 and all("**" in label for label in menu)
+
+
+def test_each_browser_session_gets_its_own_database_connection(tmp_path, monkeypatch):
+    from streamlit.testing.v1.local_script_runner import LocalScriptRunner
+
+    from desk import db
+
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
+    # AppTest gives every app the same session id, so name the sessions here.
+    session = {"id": "window 1"}
+    init = LocalScriptRunner.__init__
+
+    def init_with_session(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        self._session_id = session["id"]
+
+    monkeypatch.setattr(LocalScriptRunner, "__init__", init_with_session)
+    opened = []
+    real = db.connect
+    monkeypatch.setattr(db, "connect", lambda *a, **k: opened.append(real(*a, **k)) or opened[-1])
+    first = open_app()
+    go_to(first, "Practice")
+    assert len(opened) == 1
+    session["id"] = "window 2"
+    open_app()
+    assert len(opened) == 2
 
 
 def test_seeded_app_escapes_html_and_approves(tmp_path, monkeypatch):
@@ -103,7 +133,7 @@ def test_app_refuses_to_run_on_a_non_local_address(tmp_path, monkeypatch):
     at = open_app()
     assert not at.exception
     assert any("only runs on this Mac" in e.value for e in at.error)
-    assert len(at.tabs) == 0
+    assert not at.get("page_link")
     assert not (tmp_path / "desk.db").exists()
 
 
@@ -116,7 +146,7 @@ def test_is_local_address():
     assert not is_local_address("")
 
 
-def test_switching_tabs_keeps_unsaved_notes_and_filters(tmp_path, monkeypatch):
+def test_switching_pages_keeps_unsaved_notes_and_filters(tmp_path, monkeypatch):
     from datetime import datetime, timezone
 
     from desk import db
@@ -135,8 +165,7 @@ def test_switching_tabs_keeps_unsaved_notes_and_filters(tmp_path, monkeypatch):
     conn.close()
 
     def go(page):
-        at.session_state["page"] = page
-        at.run()
+        go_to(at, page)
         assert not at.exception
 
     at = open_app("Research")

@@ -1,4 +1,4 @@
-"""Play: tonight's AI calls as Yes/No markets, your picks in play, and the latest results.
+"""Play: one AI call at a time as a Yes/No question, then your score, picks in play and latest results.
 
 Picking Yes approves the AI's proposal and picking No rejects it, through portfolio.decide -- the same
 decision as before the redesign. Scoring lives in desk/game.py; this module only displays it."""
@@ -10,14 +10,16 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
+from streamlit.navigation.page import Page
 
 from desk import clock, config, game, portfolio, scorecard
 from desk.ui import charts
-from desk.ui.components import (card, esc, esc_block, fmt_date, fmt_money, fmt_pct, fmt_points, matchup_legend, pill,
-                                show, tag)
+from desk.ui.components import (card, esc, esc_block, fmt_date, fmt_money, fmt_pct, fmt_points, matchup_legend, panel,
+                                pill, show, stat, tag)
 from desk.ui.pages import brief, proposals_page
 
 TZ = ZoneInfo(config.MARKET_TZ)
+PRACTICE_LINK: Page | None = None  # the Practice st.Page, set by app.py, which owns the navigation
 
 
 def question(p) -> str:
@@ -39,32 +41,42 @@ def record_text(record: game.Record, confidence: str) -> str:
             f"after 1 week ({record.right} of {record.total}).")
 
 
+def ladder_html(points: int) -> str:
+    """Every rank in order, filled up to where the total stands."""
+    current, rungs = game.rank_for(points), []
+    for i, (floor, name) in enumerate(game.RANKS):
+        end = game.RANKS[i + 1][0] if i + 1 < len(game.RANKS) else None
+        filled = float(points >= floor) if end is None else min(1.0, max(0.0, (points - floor) / (end - floor)))
+        note = f"{current.next_at - points} points to go" if name == current.name and current.next_at else f"From {floor}"
+        rungs.append(f'<div class="sd-rung{" sd-rung-on" if name == current.name else ""}"><div class="sd-track">'
+                     f'<div class="sd-fill" style="width:{filled * 100:.0f}%"></div></div>{esc(name)}'
+                     f'<small>{note}</small></div>')
+    return f'<div class="sd-ladder">{"".join(rungs)}</div>'
+
+
+def form_html(picks: pd.DataFrame, n: int = 10) -> str:
+    """The last 1-week results as dots, newest on the right: filled for right, hollow for wrong."""
+    recent = [bool(ok) for ok in picks[picks["horizon"] == "1w"]["correct"].tail(n)]
+    if not recent:
+        return ""
+    label = f"Last {len(recent)} one-week results, oldest first: " + ", ".join("right" if ok else "wrong" for ok in recent)
+    dots = "".join(f'<span class="sd-pip sd-pip-{"gain" if ok else "loss"}"></span>' for ok in recent)
+    return f'<div class="sd-form" role="img" aria-label="{label}">{dots}</div>'
+
+
 def score_html(picks: pd.DataFrame, equity: dict | None) -> str:
     points = int(picks["points"].sum())
-    rank = game.rank_for(points)
     current, best = game.streaks(picks)
-    if rank.next_at is None:
-        progress, goal = 1.0, "Top rank reached"
-    else:
-        progress = min(1.0, max(0.0, (points - rank.floor) / (rank.next_at - rank.floor)))
-        goal = f"{rank.next_at - points} points to {rank.next_name}"
     accuracy = f"{picks['correct'].mean():.0%}" if len(picks) else "—"
     settled = f"{len(picks)} result{'' if len(picks) == 1 else 's'} so far" if len(picks) else "Nothing settled yet"
     if equity is None:
-        race, race_sub, race_tone = "—", "Starts after the first run", ""
+        race = stat("You vs the market", "—", "Starts after the first run")
     else:
         gap = (equity["portfolio_value"] - equity["spy_value"]) / equity["start"]
-        race, race_sub, race_tone = fmt_pct(gap), "Paper portfolio vs SPY", "sd-gain" if gap >= 0 else "sd-loss"
-    return (
-        '<div class="sd-score">'
-        f'<div><p class="sd-label">{esc(rank.name)}</p><p class="sd-hero">{fmt_points(points)} pts</p>'
-        f'<div class="sd-track"><div class="sd-fill" style="width:{progress * 100:.0f}%"></div></div>'
-        f'<p class="sd-sub">{esc(goal)}</p></div>'
-        f'<div><p class="sd-label">Streak</p><p class="sd-hero">{current}</p><p class="sd-sub">Best: {best}</p></div>'
-        f'<div><p class="sd-label">Picks right</p><p class="sd-hero">{accuracy}</p><p class="sd-sub">{settled}</p></div>'
-        f'<div><p class="sd-label">You vs the market</p><p class="sd-hero {race_tone}">{race}</p>'
-        f'<p class="sd-sub">{race_sub}</p></div></div>'
-    )
+        race = stat("You vs the market", fmt_pct(gap), "Paper portfolio vs SPY")
+    return (f'{ladder_html(points)}<div class="sd-score"><div>{stat("Score", f"{fmt_points(points)} pts")}</div>'
+            f'<div>{stat("Streak", str(current), f"One-week results in a row. Best: {best}")}{form_html(picks)}</div>'
+            f'<div>{stat("Picks right", accuracy, settled)}</div><div>{race}</div></div>')
 
 
 def _latest_equity(conn) -> dict | None:
@@ -105,6 +117,8 @@ def _ticket(conn, proposal_id: int, backed: bool, today: date) -> None:
          f'<p style="margin-top:8px">{tag(level, side_label(p["action"], backed))}</p>')
     show("".join(f'<div class="sd-row"><span>{esc(k)}</span><span class="sd-end">{esc(v)}</span></div>'
                  for k, v in ticket_facts(conn, p, backed, today)))
+    if caveats := caveats_html(p):
+        show(caveats)
     show(f'<p class="sd-label">The AI says it would be wrong if</p><p class="sd-muted">{esc_block(p["invalidation"])}</p>')
     st.text_input("Why? (optional)", key=f"note-{proposal_id}", placeholder="One line on your reasoning")
     if st.button("Lock in pick", key=f"lock-{proposal_id}", type="primary", width="stretch",
@@ -123,49 +137,62 @@ def caveats_html(p) -> str:
     return "".join(pill(f) for f in flags) + risk
 
 
-def _market_card(conn, p, outcomes: pd.DataFrame, today: date) -> None:
-    with card(f"market-{p['id']}"):
-        side = "Buy" if p["action"] == "buy" else "Sell"
-        show(f'<div class="sd-market"><div class="sd-tile">{esc(p["ticker"])}</div><div>'
-             f'<p class="sd-eyebrow">AI call: {side} {p["size_pct"] * 100:.0f}% of portfolio</p>'
-             f'<p class="sd-question">{esc(question(p))}</p></div></div>')
+def _evidence_panel(conn, p, outcomes: pd.DataFrame, today: date) -> None:
+    """Everything the call rests on, always beside the buttons: price record, thesis, warnings, track record."""
+    with panel(f"call-{p['id']}"):
         rows = game.matchup(conn, p["ticker"], today)
         if rows:
             show(matchup_legend(p["ticker"], rows))
-            st.altair_chart(charts.matchup_chart(rows, p["ticker"]), width="stretch", key=f"matchup-{p['id']}")
+            st.altair_chart(charts.matchup_chart(rows, p["ticker"], 230), width="stretch", key=f"matchup-{p['id']}")
         else:
             show('<p class="sd-muted">No shared price history with SPY yet.</p>')
-        show(f'<p class="sd-clamp">{esc_block(p["thesis"])}</p>')
+        show(f'<p class="sd-clamp"><b>The AI\'s case:</b> {esc_block(p["thesis"])}</p>')
         if caveats := caveats_html(p):
             show(caveats)
         show(f'<p class="sd-muted">{esc(record_text(game.ai_record(outcomes, p["confidence"]), p["confidence"]))}</p>')
-        c_yes, c_no = st.columns(2)
-        if c_yes.button("Yes", key=f"yes-{p['id']}", width="stretch", help=side_label(p["action"], True)):
-            _ticket(conn, p["id"], True, today)
-        if c_no.button("No", key=f"no-{p['id']}", width="stretch", help=side_label(p["action"], False)):
-            _ticket(conn, p["id"], False, today)
         with st.expander("Evidence and risks"):
             show(proposals_page.proposal_html(p))
 
 
-def _go_to_practice() -> None:
-    st.session_state["page"] = "Practice"
+def _pick_featured(pending: list) -> dict:
+    """The call on stage. With several open, a row of tickers switches between them."""
+    by_id = {p["id"]: p for p in pending}
+    if st.session_state.get("featured-call") not in by_id:  # first visit, or the last one was just locked in
+        st.session_state["featured-call"] = pending[0]["id"]
+    if len(pending) == 1:
+        return pending[0]
+    chosen = st.pills("Open calls", list(by_id), key="featured-call", required=True, persist_state="session",
+                      format_func=lambda i: by_id[i]["ticker"], label_visibility="collapsed")
+    return by_id[chosen]
 
 
-def _open_calls(conn, today: date) -> None:
+def render_hero(conn, now: datetime) -> None:
+    today = now.astimezone(TZ).date()
+    if message := st.session_state.pop("play-toast", None):
+        st.toast(message)
     pending = conn.execute("SELECT * FROM proposals WHERE status='pending' ORDER BY id DESC").fetchall()
-    show(f'<p class="sd-question">Open calls{f" ({len(pending)})" if pending else ""}</p>')
     if not pending:
-        with card("play-empty"):
-            show('<p class="sd-body">No open calls. New ones arrive after the nightly run, when the AI sees '
-                 'something worth changing.</p>')
-            st.button("Play a practice round", key="to-practice", type="primary", on_click=_go_to_practice)
+        show('<p class="sd-question">No open calls</p><p class="sd-lede">New ones arrive after the nightly run, when the '
+             'AI sees something worth changing.</p>')
+        if st.button("Play a practice round", key="to-practice", type="primary") and PRACTICE_LINK:
+            st.switch_page(PRACTICE_LINK)
         return
-    outcomes = scorecard.outcome_frame(conn)
-    for i in range(0, len(pending), 2):
-        for column, p in zip(st.columns(2), pending[i:i + 2]):
-            with column:
-                _market_card(conn, p, outcomes, today)
+    left, right = st.columns([1.1, 1], gap="large")
+    with left:
+        p = _pick_featured(pending)
+        side = "buying" if p["action"] == "buy" else "selling"
+        show(f'<p class="sd-question">{esc(question(p))}</p><p class="sd-lede">'
+             f'The AI suggests {side} {esc(p["ticker"])}, {p["size_pct"] * 100:.0f}% of the paper '
+             'portfolio. Do you agree?</p>')
+        buttons = st.container(horizontal=True)
+        if buttons.button("Yes", key=f"yes-{p['id']}", width="stretch", help=side_label(p["action"], True)):
+            _ticket(conn, p["id"], True, today)
+        if buttons.button("No", key=f"no-{p['id']}", width="stretch", help=side_label(p["action"], False)):
+            _ticket(conn, p["id"], False, today)
+        show('<p class="sd-lede">Right earns 10, 20 and 30 points after 1 week, 1 month and 3 months. Wrong costs the '
+             'same.</p>')
+    with right:
+        _evidence_panel(conn, p, scorecard.outcome_frame(conn), today)
 
 
 def in_play_html(pick: dict, today: date) -> str:
@@ -193,30 +220,25 @@ def result_html(r) -> str:
 
 def render(conn, now: datetime) -> None:
     today = now.astimezone(TZ).date()
-    if message := st.session_state.pop("play-toast", None):
-        st.toast(message)
     picks = game.settled_picks(conn)
     with card("play-score"):
         show(score_html(picks, _latest_equity(conn)))
-    brief.render_status(conn, now)
 
-    _open_calls(conn, today)
-
-    left, right = st.columns(2)
+    left, right = st.columns(2, gap="large")
     with left, card("play-open"):
         show('<p class="sd-card-title">Your picks in play</p>')
         live = game.open_picks(conn, today)
-        show("".join(in_play_html(p, today) for p in live[:8]) or
+        show("".join(in_play_html(p, today) for p in live[:6]) or
              '<p class="sd-muted">Lock in a pick and follow it here until it settles.</p>')
-        if len(live) > 8:
-            with st.expander(f"{len(live) - 8} more"):
-                show("".join(in_play_html(p, today) for p in live[8:]))
+        if len(live) > 6:
+            with st.expander(f"{len(live) - 6} more"):
+                show("".join(in_play_html(p, today) for p in live[6:]))
     with right, card("play-results"):
         show('<p class="sd-card-title">Latest results</p>')
-        show("".join(result_html(r) for r in picks.iloc[::-1].head(8).to_dict("records")) or
+        show("".join(result_html(r) for r in picks.iloc[::-1].head(6).to_dict("records")) or
              '<p class="sd-muted">The first result lands one week after your first pick.</p>')
 
-    brief.render_digest(conn)
+    brief.render_overnight(conn, now)
     proposals_page.render_recent(conn)
     with st.expander("How scoring works"):
         show('<p class="sd-body">Each AI call is a claim that a stock will beat SPY (a buy) or trail SPY (a sell). '

@@ -1,10 +1,13 @@
+import re
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 
 from desk import scoring, valuation
 from desk.ui import charts, components as c, theme
 from desk.ui.glossary import GLOSSARY
+from desk.ui.pages import scorecard_page
 from desk.ui.pages.watchlist_page import LABELS
 
 MINUS = "−"
@@ -74,10 +77,23 @@ def test_filter_range_and_charts_build():
     assert charts.sparkline(pd.DataFrame({"date": ["2026-01-01", "2026-01-02"], "close": [1, 2]}), up=True).to_dict()
 
 
-def test_css_has_no_font_face_rules_for_unbundled_fonts():
+def test_css_only_loads_fonts_that_are_bundled():
     css = theme.css()
-    assert "@font-face" not in css and "app/static/fonts" not in css
-    assert theme.DISPLAY in css and theme.SANS in css
+    urls = re.findall(r'url\("([^"]+)"\)', css)
+    assert urls == [f"/app/static/fonts/{theme.FONT_FILE}"]
+    fonts = Path(theme.__file__).resolve().parents[2] / "static" / "fonts"
+    assert (fonts / theme.FONT_FILE).is_file() and (fonts / "archivo-OFL.txt").is_file()
+
+
+def test_leaderboard_bars_share_a_zero_line():
+    rows = [{"name": "Passes on every AI call", "points": 40, "accuracy": .5}, {"name": "You", "points": -60, "accuracy": .4},
+            {"name": "Backs every AI call", "points": -40, "accuracy": .5}]
+    out = scorecard_page.leaderboard_html(rows)
+    assert "min(60.0%" in out and "width:40.0%" in out   # the winner starts at zero, 60% across
+    assert "min(0.0%" in out and "width:60.0%" in out    # you end at zero
+    assert scorecard_page.headline(rows) == "You're 20 points behind the AI"
+    level = [{"name": n, "points": 0, "accuracy": .5} for n in ("You", "Backs every AI call")]
+    assert "level" in scorecard_page.headline(level) and "width:0.0%" in scorecard_page.leaderboard_html(level)
 
 
 def _spark_df():
@@ -131,14 +147,20 @@ def test_glossary_covers_every_metric_key_shown_on_the_dashboard():
 
 def test_typography_rules_beat_streamlit_markdown_defaults():
     css = theme.css()
-    for cls, size in (("sd-hero", "40px"), ("sd-card-title", "18px"), ("sd-label", "13px")):
+    for cls, size in (("sd-hero", "56px"), ("sd-card-title", "28px"), ("sd-label", "14px")):
         rule = css[css.index(f'p.{cls} {{'):].split("}")[0]
         assert size in rule and "!important" in rule
         assert css.count(f'[data-testid="stMarkdownContainer"] p.{cls}') == 1
-    assert '[data-testid="stMarkdownContainer"] .sd-body { font-size: 15px !important' in css
+    assert '[data-testid="stMarkdownContainer"] .sd-body { font-size: 16px !important' in css
 
 
 def test_practice_chart_carries_no_dates_before_the_guess():
     rows = [{"date": f"2026-10-{i:02d}", "stock": 100 + i, "spy": 100} for i in range(1, 11)]
     assert "2026-10" not in str(charts.matchup_chart(rows, "Mystery stock", show_dates=False).to_dict())
     assert "2026-10" in str(charts.matchup_chart(rows, "AAA", decided_on="2026-10-05").to_dict())
+
+
+def test_a_one_week_chart_labels_each_day_once():
+    df = pd.DataFrame({"date": pd.date_range("2026-12-16", periods=6), "portfolio_value": range(6), "spy_value": range(6)})
+    ticks = charts.equity_chart(df).to_dict()["layer"][0]["encoding"]["x"]["axis"]["values"]
+    assert [t["date"] for t in ticks] == [16, 17, 18, 19, 20, 21]

@@ -53,7 +53,7 @@ def render(conn, now: datetime) -> None:
     tickers = [t for t in db.active_watchlist(conn) if t != config.BENCHMARK]
     if not tickers:
         with card("model-perf-empty"):
-            show('<p class="sd-muted">No watchlist tickers yet -- add some on the Watchlist tab first.</p>')
+            show('<p class="sd-muted">No watchlist tickers yet -- add some on the Watchlist page first.</p>')
         return
 
     horizon = config.HORIZONS[HORIZON_KEY]

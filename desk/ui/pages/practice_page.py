@@ -9,7 +9,7 @@ import streamlit as st
 
 from desk import config, practice
 from desk.ui import charts
-from desk.ui.components import card, esc, fmt_pct, matchup_legend, show
+from desk.ui.components import esc, fmt_pct, matchup_legend, panel, show
 
 _ROUND, _GUESS, _TALLY = "practice-round", "practice-guess", "practice-tally"
 _NEW_TALLY = {"played": 0, "right": 0, "streak": 0, "best": 0}
@@ -35,56 +35,67 @@ def _next() -> None:
 
 
 def verdict_html(r: practice.Round, says_beats: bool) -> str:
+    """The result. Its sd-won or sd-lost class also turns the whole band green or red (theme.py)."""
     right = says_beats == r.beat_spy
     verb = "beat" if r.beat_spy else "didn't beat"
-    return (f'<div class="sd-verdict sd-verdict-{"gain" if right else "loss"}">'
-            f'<p class="sd-question">{"Right" if right else "Wrong"}. {esc(r.ticker)} {verb} SPY.</p>'
-            f'<p class="sd-sub">{fmt_pct(r.stock_return)} against {fmt_pct(r.spy_return)} for SPY, over the '
-            f'{practice.NEXT} sessions to {esc(r.rows[-1]["date"])}</p></div>')
+    return (f'<p class="sd-question sd-{"won" if right else "lost"}">{"Right" if right else "Wrong"}. '
+            f'{esc(r.ticker)} {verb} SPY.</p>'
+            f'<p class="sd-lede">{fmt_pct(r.stock_return)} against {fmt_pct(r.spy_return)} for SPY, over the '
+            f'{practice.NEXT} sessions to {esc(r.rows[-1]["date"])}.</p>')
 
 
 def _tally() -> None:
     t = st.session_state.get(_TALLY, _NEW_TALLY)
     rate = f"{t['right'] / t['played']:.0%}" if t["played"] else "—"
     show('<div class="sd-chips">'
-         f'<span class="sd-chip">Right <b>{t["right"]} of {t["played"]}</b></span>'
-         f'<span class="sd-chip">Hit rate <b>{rate}</b></span>'
-         f'<span class="sd-chip">Streak <b>{t["streak"]}</b></span>'
-         f'<span class="sd-chip">Best <b>{t["best"]}</b></span></div>')
+         f'<span>Right <b>{t["right"]} of {t["played"]}</b></span><span>Hit rate <b>{rate}</b></span>'
+         f'<span>Streak <b>{t["streak"]}</b></span><span>Best <b>{t["best"]}</b></span></div>')
 
 
-def render(conn, now: datetime) -> None:
+def _current_round(conn, now: datetime) -> practice.Round | None:
     if _ROUND not in st.session_state:
         today = now.astimezone(ZoneInfo(config.MARKET_TZ)).date()
         fresh = practice.new_round(conn, today, random.Random())
         if fresh is None:
-            with card("practice-empty"):
-                show('<p class="sd-body">Practice needs stored prices for SPY and at least one stock over '
-                     f'{practice.SHOWN + practice.NEXT} sessions in a row. They build up with each nightly run.</p>')
-            return
+            return None
         st.session_state[_ROUND] = fresh
-    r: practice.Round = st.session_state[_ROUND]
-    guessed = _GUESS in st.session_state
+    return st.session_state[_ROUND]
 
-    _tally()
-    with card("practice-round"):
-        name = r.ticker if guessed else "Mystery stock"
-        show(f'<div class="sd-market"><div class="sd-tile">{esc(r.ticker) if guessed else "?"}</div><div>'
-             f'<p class="sd-eyebrow">Real prices, {practice.SHOWN} sessions shown</p>'
-             '<p class="sd-question">Did this stock beat SPY over the next month?</p></div></div>')
+
+def render_hero(conn, now: datetime) -> None:
+    r = _current_round(conn, now)
+    if r is None:
+        show('<p class="sd-question">Not enough history yet</p><p class="sd-lede">Practice needs stored prices for SPY '
+             f'and at least one stock over {practice.SHOWN + practice.NEXT} sessions in a row. They build up with each '
+             'nightly run.</p>')
+        return
+    guessed = _GUESS in st.session_state
+    left, right = st.columns([1.1, 1], gap="large")
+    with left:
         if guessed:
             show(verdict_html(r, st.session_state[_GUESS]))
-            show(matchup_legend(name, r.rows, start=r.visible[-1]))
-            st.altair_chart(charts.matchup_chart(r.rows, name, 280, decided_on=r.visible[-1]["date"]), width="stretch")
-            show('<p class="sd-muted">The dashed line is where you guessed. Both lines are 100 there, and the '
-                 'changes above count from it.</p>')
             st.button("Next round", key="practice-next", type="primary", on_click=_next, width="stretch")
         else:
+            show('<p class="sd-question">Will it beat SPY next month?</p><p class="sd-lede">You see '
+                 f'{practice.SHOWN} sessions of a real stock\'s prices, with its name hidden. Guess what came next.</p>')
+            buttons = st.container(horizontal=True)
+            buttons.button("Yes", key="yes-practice", on_click=_guess, args=(True,), width="stretch",
+                         help="Yes, it beat SPY")
+            buttons.button("No", key="no-practice", on_click=_guess, args=(False,), width="stretch", help="No, it didn't")
+        _tally()
+    with right, panel("practice"):
+        name = r.ticker if guessed else "Mystery stock"
+        if guessed:
+            show(matchup_legend(name, r.rows, start=r.visible[-1]))
+            st.altair_chart(charts.matchup_chart(r.rows, name, 330, decided_on=r.visible[-1]["date"]), width="stretch")
+            show('<p class="sd-muted">The dashed line is where you guessed. Both lines are 100 there, and the '
+                 'changes above count from it.</p>')
+        else:
             show(matchup_legend(name, r.visible, start=r.visible[0]))
-            st.altair_chart(charts.matchup_chart(r.visible, name, 280, show_dates=False), width="stretch")
-            c_yes, c_no = st.columns(2)
-            c_yes.button("Yes, it beat SPY", key="yes-practice", on_click=_guess, args=(True,), width="stretch")
-            c_no.button("No, it didn't", key="no-practice", on_click=_guess, args=(False,), width="stretch")
+            st.altair_chart(charts.matchup_chart(r.visible, name, 330, show_dates=False), width="stretch")
+
+
+def render(conn, now: datetime) -> None:
     show('<p class="sd-muted">Practice never touches your points or the paper portfolio, and resets when you reload. '
          'Expect a hit rate near a coin flip: a month of price history says little about the next one. Prices '
          'exclude dividends, and the stocks are ones you or the screener follow today, so past losers that '
