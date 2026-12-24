@@ -235,6 +235,11 @@ def set_split_checked(conn, ticker: str, day: date) -> None:
                  (ticker, day.isoformat()))
 
 
+def clear_split_checked(conn, ticker: str) -> None:
+    """Makes the next run fetch this ticker's whole stored history again. Doesn't commit either."""
+    conn.execute("DELETE FROM split_checks WHERE ticker=?", (ticker,))
+
+
 def proposal_tickers_never_split_checked(conn) -> list[str]:
     return [r["ticker"] for r in conn.execute(
         "SELECT DISTINCT ticker FROM proposals WHERE ticker NOT IN (SELECT ticker FROM split_checks)")]

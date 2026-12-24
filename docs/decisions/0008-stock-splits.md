@@ -23,6 +23,8 @@ shares, while fills stayed in old shares. Multiplying share counts alone would n
    derived numbers, so this is safe to repeat.
 5. **Prices that contradict the stored ones are refused.** If overlapping days come back more than 20% off and
    no split is listed, the ticker stays unpriced for the night, with a Run log note.
+6. **A newly listed split triggers one full refetch of that ticker on the next run**, in case it had already
+   been priced into older rows before it was listed.
 
 ## Existing databases
 

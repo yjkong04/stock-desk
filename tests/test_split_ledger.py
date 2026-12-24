@@ -133,8 +133,10 @@ def _night(env, yahoo, day, hour=5):
 
 
 def _snapshot(c):
-    return {t: [tuple(r) for r in c.execute(f"SELECT * FROM {t}")]
-            for t in ("fills", "equity", "outcomes", "splits", "split_checks", "prices")}
+    ledger = {t: [tuple(r) for r in c.execute(f"SELECT * FROM {t}")] for t in ("fills", "equity", "outcomes", "splits")}
+    # adj_close is the provider's own adjusted figure, so it does change once a split is known.
+    ledger["prices"] = [tuple(r) for r in c.execute("SELECT ticker, date, open, close FROM prices")]
+    return ledger
 
 
 @pytest.fixture

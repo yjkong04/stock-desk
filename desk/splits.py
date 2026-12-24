@@ -93,8 +93,10 @@ def store_prices(conn, fetched: list[dict], day: date) -> list[str]:
 
         as_traded = [r for r in to_as_traded(rows, {**known, **reported}) if r["date"] <= day.isoformat()]
         checked = db.split_checked_through(conn, ticker)
-        if checked is not None and not new:
-            change = _unexplained_change(conn, ticker, as_traded, checked)
+        # Stored prices are something to compare with once checked. Before that, they are unless a known
+        # split means they may be a mix of share bases, which this fetch is there to repair.
+        if not new and (checked is not None or not known):
+            change = _unexplained_change(conn, ticker, as_traded, checked or day)
             if change is not None:
                 # Most likely a split the provider has priced in but not listed yet. Storing these rows
                 # would mix two share bases, so leave the day unpriced; the next run fetches it again.
@@ -105,7 +107,11 @@ def store_prices(conn, fetched: list[dict], day: date) -> list[str]:
         for ex, ratio in sorted(new.items()):
             db.save_split(conn, ticker, ex, ratio, rows[0]["source"])
             notes.append(f"Stock split recorded: {ticker} {describe(ratio)} on {ex}")
-        if splits_reported:
+        first_stored = db.first_price_date(conn, ticker)
+        if new and first_stored and min(r["date"] for r in rows) > first_stored.isoformat():
+            # The split may have been priced into older rows before it was listed. Fetch them all next time.
+            db.clear_split_checked(conn, ticker)
+        elif splits_reported:
             db.set_split_checked(conn, ticker, day)
         else:
             log.warning("No split data for %s from %s; it will be checked on a later run", ticker, rows[0]["source"])

@@ -5,7 +5,7 @@ import pytest
 
 from desk import db, signals, splits
 from desk import market_calendar as mc
-from tests.helpers import FakeYahoo
+from tests.helpers import FakeYahoo, seed_prices
 
 D20, D23, D24, D25, D27 = (date(2026, 11, d) for d in (20, 23, 24, 25, 27))
 
@@ -85,6 +85,33 @@ def test_restated_prices_without_a_listed_split_are_refused_until_it_is_listed(c
     splits.store_prices(conn, rows, D25)
     assert db.get_price(conn, "AAA", D25, "close") == pytest.approx(100)
     assert db.get_price(conn, "AAA", D24, "close") == pytest.approx(1000)
+
+
+def _unlisted(rows):
+    return [{**r, "split_ratio": None} for r in rows]
+
+
+def test_split_priced_in_before_the_first_check_is_repaired_once_listed(conn):
+    """A new ticker arrives already restated, with the split not listed yet, so nothing looks wrong."""
+    start = date(2026, 10, 1)
+    yahoo = FakeYahoo({"AAA": 1000.0}, {"AAA": {D25: 10.0}})
+    splits.store_prices(conn, _unlisted(yahoo(["AAA"], start, D25, today=D25)[0]), D25)
+    assert db.get_price(conn, "AAA", start, "close") == pytest.approx(100)  # can't be known to be wrong yet
+    splits.store_prices(conn, yahoo(["AAA"], D20, D27, today=D27)[0], D27)
+    assert db.split_checked_through(conn, "AAA") is None  # so the next run fetches the whole history
+    splits.store_prices(conn, yahoo(["AAA"], start, D27, today=D27)[0], D27)
+    assert db.get_price(conn, "AAA", start, "close") == pytest.approx(1000)
+    assert db.split_checked_through(conn, "AAA") == D27
+
+
+@pytest.mark.parametrize("source", ["yahoo", "stooq"])
+def test_unlisted_restatement_is_refused_for_a_never_checked_ticker(conn, source):
+    seed_prices(conn, "AAA", {d: (1000.0, 1000.0) for d in mc.sessions(D20, D24)})
+    rows = _unlisted(FakeYahoo({"AAA": 1000.0}, {"AAA": {D25: 10.0}})(["AAA"], D20, D25, today=D25)[0])
+    if source == "stooq":
+        rows = [{k: v for k, v in r.items() if k != "split_ratio"} for r in rows]
+    assert "AAA prices ignored" in splits.store_prices(conn, rows, D25)[0]
+    assert _closes(conn) == {"2026-11-20": 1000, "2026-11-23": 1000, "2026-11-24": 1000}
 
 
 def test_provider_without_split_data_uses_known_splits_and_stays_unchecked(conn):
