@@ -93,6 +93,9 @@ def insider_sections(filings) -> list[tuple[str, list[tuple[str, str, str]]]]:
     return [(heading, rows) for heading, rows in sections if rows]
 
 
+_WIDTHS = [1.1, 1.2, 1.3, 1.5, 1.1]
+
+
 def thirty_day_change(closes: list[dict]) -> float | None:
     if len(closes) < 2 or not closes[0]["close"]:
         return None
@@ -130,7 +133,7 @@ def _search_panel(conn) -> None:
         show('<p class="sd-muted">No US-listed companies matched that search.</p>')
         return
     for m in matches:
-        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1, c2 = st.columns([1, 1], vertical_alignment="center")
         c1.markdown(f'<p class="sd-body"><span class="sd-num">{esc(m["ticker"])}</span> '
                     f'<span class="sd-muted">{esc(m["name"])}</span></p>', unsafe_allow_html=True)
         if c2.button("Add to watchlist", key=f"add-{m['ticker']}"):
@@ -143,10 +146,11 @@ def _search_panel(conn) -> None:
 
 def _add_form(conn) -> None:
     with card("watch-add"):
+        show('<p class="sd-card-title">Follow a stock</p>')
         with st.form("add-ticker", clear_on_submit=True, border=False):
-            c1, c2 = st.columns([4, 1])
+            c1, c2 = st.columns([2, 1])
             ticker = c1.text_input("Add a ticker", placeholder="e.g. MSFT", label_visibility="collapsed")
-            if c2.form_submit_button("Add", type="primary") and ticker.strip():
+            if c2.form_submit_button("Add", type="primary", width="stretch") and ticker.strip():
                 try:
                     db.add_ticker(conn, ticker, clock.utcnow())
                     st.rerun()
@@ -158,10 +162,10 @@ def _add_form(conn) -> None:
 
 def _detail(conn, ticker: str, today) -> None:
     with card(f"detail-{ticker}"):
-        show(f'<p class="sd-card-title">{esc(ticker)}</p>')
+        show(f'<p class="sd-title">{esc(ticker)}</p>')
         closes = db.recent_closes(conn, ticker, today, 200)
         if closes:
-            st.altair_chart(charts.price_chart(pd.DataFrame(closes)), use_container_width=True)
+            st.altair_chart(charts.price_chart(pd.DataFrame(closes)), width="stretch")
         try:
             latest = snapshot.latest(config.RAW_DIR, f"ticker_{ticker}")
         except (json.JSONDecodeError, OSError, ValueError):
@@ -194,29 +198,41 @@ def _detail(conn, ticker: str, today) -> None:
                      f'{esc_block(text)}</p>')
 
 
-def render(conn, now: datetime) -> None:
-    today = now.astimezone(ZoneInfo(config.MARKET_TZ)).date()
-    _add_form(conn)
-    tickers = db.active_watchlist(conn)
-    if not tickers:
-        with card("watch-empty"):
-            show('<p class="sd-muted">The watchlist is empty. Add a few tickers you want the AI to follow.</p>')
-        return
+def _rows(conn, tickers: list[str], today) -> None:
+    with st.container(key="row-head"):
+        head = st.columns(_WIDTHS)
+        for column, text in zip(head, (f"Following ({len(tickers)})", "Last close", "Last 30 sessions")):
+            with column:
+                show(f'<p class="sd-cols">{text}</p>')
     for t in tickers:
         closes = db.recent_closes(conn, t, today, 30)
         change = thirty_day_change(closes)
-        with card(f"watch-{t}"):
-            c1, c2, c3, c4 = st.columns([2, 2, 2, 1], vertical_alignment="center")
-            last = fmt_money(closes[-1]["close"]) if closes else "No prices yet"
-            c1.markdown(f'<p class="sd-card-title">{esc(t)}</p><p class="sd-muted">{esc(last)}</p>',
-                        unsafe_allow_html=True)
-            if len(closes) >= 2:
-                c2.altair_chart(charts.sparkline(pd.DataFrame(closes), up=(change or 0) >= 0), width="content")
+        with st.container(key=f"row-off-{t}"):
+            name, last, move, line, remove = st.columns(_WIDTHS, vertical_alignment="center")
+            with name:
+                show(f'<p class="sd-row-name"><b>{esc(t)}</b></p>')
+            with last:
+                show(f'<p class="sd-row-name">{esc(fmt_money(closes[-1]["close"]) if closes else "No prices yet")}</p>')
             if change is not None:
-                c3.markdown(f'<p class="sd-num sd-{"gain" if change >= 0 else "loss"}">{fmt_pct(change)} '
-                            f'<span class="sd-muted">30 sessions</span></p>', unsafe_allow_html=True)
-            if c4.button("Remove", key=f"remove-{t}"):
+                with move:
+                    show(f'<p class="sd-big sd-{"gain" if change >= 0 else "loss"}">{fmt_pct(change)}</p>')
+            if len(closes) >= 2:
+                line.altair_chart(charts.sparkline(pd.DataFrame(closes), up=(change or 0) >= 0), width="content")
+            if remove.button("Remove", key=f"remove-{t}", width="stretch"):
                 db.remove_ticker(conn, t)
                 st.rerun()
+
+
+def render(conn, now: datetime) -> None:
+    today = now.astimezone(ZoneInfo(config.MARKET_TZ)).date()
+    tickers = db.active_watchlist(conn)
+    main, side = st.columns([2.36, 1], gap="large")
+    with side:
+        _add_form(conn)
+    with main:
+        if not tickers:
+            show('<p class="sd-body">The watchlist is empty. Add a few tickers you want the AI to follow.</p>')
+            return
+        _rows(conn, tickers, today)
     choice = st.selectbox("Details for", tickers, key="watch-detail", persist_state="session")
     _detail(conn, choice, today)

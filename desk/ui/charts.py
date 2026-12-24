@@ -22,7 +22,7 @@ def _style(chart):
     return (chart.configure_view(strokeWidth=0)
             .configure_axis(grid=False, domain=False, ticks=False, labelColor=TOKENS["ink_muted"],
                             labelFont=SANS, labelFontSize=11, title=None)
-            .configure_legend(labelFont=SANS, labelColor=TOKENS["ink_muted"], labelFontSize=12))
+            .configure_axisY(orient="right", grid=True, gridDash=[1, 4], gridColor=TOKENS["quiet"], tickCount=4))
 
 
 def _date_axis(dates: pd.Series):
@@ -59,13 +59,11 @@ def equity_chart(df: pd.DataFrame):
     long = d.melt(id_vars="date", value_vars=["portfolio_value", "spy_value"], var_name="series", value_name="value")
     long["series"] = long["series"].map({"portfolio_value": _PORTFOLIO, "spy_value": _SPY})
     domain = [_PORTFOLIO, _SPY]
-    lines = alt.Chart(long).mark_line().encode(
+    lines = alt.Chart(long).mark_line(strokeWidth=2).encode(
         x=alt.X("date:T", axis=_date_axis(d["date"])),
         y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="$,.0f")),
         color=alt.Color("series:N", scale=alt.Scale(domain=domain, range=[TOKENS["gain"], TOKENS["benchmark"]]),
-                        legend=alt.Legend(orient="top", title=None, symbolType="stroke", symbolStrokeWidth=3,
-                                          symbolSize=200)),
-        strokeWidth=alt.StrokeWidth("series:N", scale=alt.Scale(domain=domain, range=[2, 1.5]), legend=None),
+                        legend=None),  # the page names both lines above the chart
     )
     hover = alt.selection_point(fields=["date"], nearest=True, on="mouseover", empty=False)
     rule = alt.Chart(d).mark_rule(color=TOKENS["hairline"]).encode(
@@ -95,7 +93,9 @@ def fundamentals_trend_chart(df: pd.DataFrame):
     d = df.assign(period_end=pd.to_datetime(df["period_end"]))
     chart = alt.Chart(d).mark_line(strokeWidth=2, color=TOKENS["gain"], point=True).encode(
         x=alt.X("period_end:T", axis=alt.Axis(format="%b %Y", labelAngle=0)),
-        y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="$,.2s")),
+        y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(
+            # The axis writes billions as "G"; dollars are read as "B", like the rest of the page.
+            labelExpr="replace(format(datum.value, '$,.2s'), 'G', 'B')")),
         tooltip=[alt.Tooltip("period_end:T", title="Period end", format="%b %d, %Y"),
                  alt.Tooltip("value:Q", title="Value", format="$,.0f"),
                  alt.Tooltip("form:N", title="Form")],

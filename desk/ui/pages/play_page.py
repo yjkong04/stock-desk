@@ -14,8 +14,8 @@ from streamlit.navigation.page import Page
 
 from desk import clock, config, game, portfolio, scorecard
 from desk.ui import charts
-from desk.ui.components import (card, esc, esc_block, fmt_date, fmt_money, fmt_pct, fmt_points, matchup_legend, pill,
-                                show, tag)
+from desk.ui.components import (card, esc, esc_block, fmt_date, fmt_money, fmt_pct, fmt_points, market_head,
+                                matchup_legend, pill, show, tag)
 from desk.ui.pages import brief, proposals_page
 
 TZ = ZoneInfo(config.MARKET_TZ)
@@ -123,10 +123,8 @@ def _selected(pending: list):
 
 def _market(conn, p, outcomes: pd.DataFrame, today: date) -> None:
     """The open call as a market page: question, stock against SPY, and everything the call rests on."""
-    side = "Buy" if p["action"] == "buy" else "Sell"
-    show(f'<div class="sd-head"><div class="sd-tile">{esc(p["ticker"])}</div><div>'
-         f'<p class="sd-label">AI call: {side.lower()} {p["size_pct"] * 100:.0f}% of the paper portfolio</p>'
-         f'<p class="sd-title">{esc(question(p))}</p></div></div>')
+    side = "buy" if p["action"] == "buy" else "sell"
+    show(market_head(p["ticker"], f"AI call: {side} {p['size_pct'] * 100:.0f}% of the paper portfolio", question(p)))
     chosen = st.session_state.get("range-play") or "3M"
     rows = game.matchup(conn, p["ticker"], today, SESSIONS[chosen])
     if rows:

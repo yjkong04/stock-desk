@@ -112,6 +112,7 @@ h1 { font-size: 30px !important; padding: 0 !important; }
 /* A market page: tile and question, chart, digest line, rows of calls, and the ticket beside them. */
 .sd-head { display: flex; gap: 16px; align-items: center; }
 .sd-head .sd-tile { width: 68px; height: 68px; border-radius: 16px; font-size: 21px; background: $ink; }
+.sd-head .sd-tile-long { width: auto; padding: 0 12px; }
 [data-testid="stMarkdownContainer"] p.sd-big { font-stretch: 72%; font-size: 24px !important; font-weight: 700;
   line-height: 1.1 !important; margin: 0 !important; color: $ink; font-variant-numeric: tabular-nums; }
 [class*="st-key-row-"] { border-top: 1px solid $hairline; padding: 11px 0; }
@@ -196,6 +197,7 @@ h1 { font-size: 30px !important; padding: 0 !important; }
 .sd-tag { display: inline-block; border-radius: 6px; padding: 2px 8px; font-size: 12.5px; font-weight: 600; }
 .sd-tag-gain { background: $gain_tint; color: $gain; }
 .sd-tag-loss { background: $loss_tint; color: $loss; }
+.sd-tag-warn { background: $sunken; color: $warn; }
 .sd-tag-muted { background: $sunken; color: $ink_muted; }
 .sd-verdict { border-radius: 12px; padding: 14px 18px; }
 .sd-verdict-gain { background: $gain_tint; }
@@ -216,6 +218,7 @@ button:focus-visible { outline: 2px solid $benchmark !important; outline-offset:
   [class*="st-key-row-"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: 8px 12px; }
   [class*="st-key-row-"] [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 42% !important; }
   .sd-head .sd-tile { width: 54px; height: 54px; font-size: 17px; border-radius: 12px; }
+  .sd-head .sd-tile-long { width: auto; }
 }
 
 [data-testid="stDataFrame"] { border: 1px solid $hairline; border-radius: 12px; }

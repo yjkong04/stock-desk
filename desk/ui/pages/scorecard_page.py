@@ -8,7 +8,7 @@ import streamlit as st
 
 from desk import game, scorecard
 from desk.ui import charts
-from desk.ui.components import MINUS, card, esc, fmt_pct, fmt_points, label_with_help, show
+from desk.ui.components import MINUS, card, esc, fmt_pct, fmt_points, label_with_help, market_head, option_row, show
 
 
 FACES = {"You": "You", "Backs every AI call": "AI", "Passes on every AI call": "No", "Coin flip, on average": "½"}
@@ -24,20 +24,16 @@ def ranking_html(rows: list[dict], key: str, fmt) -> str:
 
 
 def option_html(name: str, calls: int, beat: float, average: float) -> str:
-    """A group of calls as a market row: name with a bar as long as the hit rate, and the rate in a pill."""
+    """A group of calls as a market row, with how often it beat SPY in the pill."""
     if not calls or pd.isna(beat):
-        return (f'<div class="sd-option"><span>{esc(name)}<br><small>No results yet</small></span>'
-                f'<span class="sd-chance">{MINUS}</span></div>')
-    return (f'<div class="sd-option"><span>{esc(name)}<div class="sd-bar" style="width:{beat * 100:.0f}%"></div></span>'
-            f'<small>{fmt_pct(average)} on average, {calls} call{"" if calls == 1 else "s"}</small>'
-            f'<span class="sd-chance">{beat:.0%}</span></div>')
+        return option_row(name, "No results yet", None)
+    return option_row(name, "", beat, f"{fmt_pct(average)} on average, {calls} call{'' if calls == 1 else 's'}")
 
 
 def _race(picks: pd.DataFrame) -> None:
     runs = game.points_over_time(picks)
     you, ai = int(runs["You"].iloc[-1]), int(runs["Backs every AI call"].iloc[-1])
-    show('<div class="sd-head"><div class="sd-tile">PTS</div><div><p class="sd-label">Scorecard</p>'
-         '<p class="sd-title">Are you beating the AI?</p></div></div>')
+    show(market_head("PTS", "Scorecard", "Are you beating the AI?"))
     show(f'<div class="sd-legend"><span><span class="sd-key sd-key-stock"></span>You <b>{fmt_points(you)} pts</b></span>'
          f'<span><span class="sd-key sd-key-spy"></span>Backs every AI call <b>{fmt_points(ai)} pts</b></span></div>')
     st.altair_chart(charts.points_chart(runs), width="stretch")
