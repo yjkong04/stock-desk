@@ -95,6 +95,7 @@ def test_runs_lifecycle(conn):
     assert db.last_ok_date(conn, before=date(2026, 11, 25)) is None
     db.finish_run(conn, rid, "partial", "note", NOW)
     run = db.latest_run(conn)
+    assert run is not None
     assert run["status"] == "partial" and run["notes"] == "note" and run["finished_at"]
     assert db.last_ok_date(conn, before=date(2026, 11, 25)) == day
     assert db.last_ok_date(conn, before=day) is None
@@ -108,7 +109,8 @@ def test_summaries_digest_pending(conn):
     assert db.recent_summaries(conn, "AAA", 3) == ["old", "new"]
     assert db.summaries_for_day(conn, day) == {"AAA": "new"}
     db.save_digest(conn, rid, day, "digest")
-    assert db.latest_digest(conn)["text"] == "digest"
+    digest = db.latest_digest(conn)
+    assert digest is not None and digest["text"] == "digest"
     assert db.count_pending(conn) == 0
 
 

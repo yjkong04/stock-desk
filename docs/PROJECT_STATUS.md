@@ -22,6 +22,9 @@ when code was merely written.
   (155/155) as of this commit.
 - [x] **Agentic development infrastructure** (this change): `.claude/agents/*.md` role
   definitions, `docs/` structure, Git conventions.
+- [x] **Automatic checks on GitHub**: `.github/workflows/checks.yml` runs pytest and Pyright on
+  pull requests and pushes to `main`, with no secrets. Existing Pyright errors were fixed, and
+  `tests/conftest.py` now fails any test that attempts a live `requests` or yfinance call.
 - [x] **Ticker search**: `Edgar.search()` matches a free-text query against every SEC-registered
   US filer's ticker and company name (exact ticker, then prefix, then substring). Wired into the
   Watchlist page's add flow. Commit `8ab3156`. Known limitation: SEC-only, so ADRs/foreign

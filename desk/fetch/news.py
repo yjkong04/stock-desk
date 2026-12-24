@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 import requests
 
 from desk import config
+from desk.fetch.http import HttpGetter
 
 FINNHUB_URL = "https://finnhub.io/api/v1/company-news"
 
@@ -14,7 +15,7 @@ class NewsError(RuntimeError):
     pass
 
 
-def company_news(ticker: str, since: date, until: date, api_key: str, session=requests,
+def company_news(ticker: str, since: date, until: date, api_key: str, session: HttpGetter = requests,
                  limit: int = config.NEWS_LIMIT) -> list[dict]:
     if not api_key:
         raise NewsError("FINNHUB_API_KEY is not set in .env")

@@ -177,7 +177,7 @@ def build_prompt(ticker: str, data: dict, portfolio: dict, past_summaries: list[
     return PROMPT.substitute(max_pct=config.MAX_POSITION_PCT, sources_rule=sources_rule, data=_dumps(payload))
 
 
-def _trade_shape_only(e: Exception) -> bool:
+def _trade_shape_only(e: Exception | None) -> bool:
     if not isinstance(e, ValidationError):
         return False
     errs = e.errors()
@@ -196,7 +196,7 @@ def analyze_ticker(ticker: str, data: dict, portfolio: dict, past_summaries: lis
             return TickerAnalysis.model_validate(payload)
         except (ValidationError, json.JSONDecodeError, TypeError) as e:
             last = e
-    if _trade_shape_only(last):
+    if _trade_shape_only(last) and isinstance(payload, dict):
         # Everything else in the answer was valid; only the trade lacked a size or evidence. Keep it as a hold.
         try:
             hold = TickerAnalysis.model_validate(dict(payload, action="hold", size_pct=0.0))
