@@ -321,3 +321,9 @@ def test_trailing_year_never_guesses():
     no_comparison = [_flow(100, "2025-01-01", "2025-12-31"), _flow(11, "2026-01-01", "2026-03-31")]
     balance_sheet = [{"value": 5, "start": None, "period_end": "2026-09-30", "form": "10-Q", "tag": "x"}]
     assert edgar.trailing_year({"a": gap, "b": no_comparison, "c": balance_sheet, "d": []}) == {}
+
+
+def test_trailing_year_stops_at_a_gap_before_a_few_days_long_period():
+    """A company can report a stub period of a few days, for example around a merger."""
+    periods = [_flow(30, "2025-01-01", "2025-03-31"), _flow(1, "2025-12-27", "2025-12-31")]
+    assert edgar.trailing_year({"revenue": periods}) == {}

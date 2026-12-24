@@ -91,7 +91,6 @@ def _run_price(*, now, db_path, deps: Deps) -> str:
 
         ok = 0
         metric_rows = []
-        refreshed = []
         retrieved = clock.iso(now)
         for t in tickers:
             if t in failed_fetch:
@@ -108,11 +107,8 @@ def _run_price(*, now, db_path, deps: Deps) -> str:
                                         "source": "yfinance", "retrieved_at": retrieved})
                 db.record_universe_ticker(conn, run_id, t, "ok")
                 ok += 1
-                refreshed.append(t)
             except Exception as e:
                 db.record_universe_ticker(conn, run_id, t, "failed", f"{type(e).__name__}: {str(e)[:200]}")
-        # A ratio that can no longer be computed must disappear, not keep last week's value.
-        db.delete_universe_metrics(conn, refreshed, source="edgar")
         db.upsert_universe_metrics(conn, metric_rows)
 
         status = "ok" if ok == len(tickers) else ("failed" if ok == 0 else "partial")

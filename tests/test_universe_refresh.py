@@ -99,6 +99,24 @@ def test_price_refresh_records_failed_ticker_without_aborting_others(tmp_path, m
     assert "momentum_21d" not in wide["BBB"]
 
 
+def test_price_refresh_keeps_the_ratios_from_filings(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    monkeypatch.setattr(universe_refresh.config, "PRICE_HISTORY_DAYS", 90)
+    db_path = tmp_path / "desk.db"
+    conn = db.connect(db_path)
+    db.upsert_universe_candidates(conn, universe_refresh.load_candidates(csv_path), NOW)
+    db.upsert_universe_metrics(conn, [
+        {"ticker": "AAA", "metric_key": "price_to_sales", "value": 2.0, "category": "valuation",
+         "as_of": None, "source": "edgar", "retrieved_at": clock.iso(NOW)}])
+    universe_refresh.run_price(now=NOW, db_path=db_path, lock_path=tmp_path / "p.lock",
+                               deps=universe_refresh.Deps(fetch_prices=fake_fetch_prices))
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert wide["AAA"]["price_to_sales"] == 2.0
+    assert "momentum_21d" in wide["AAA"]
+
+
 def test_price_refresh_respects_lock(tmp_path, monkeypatch):
     csv_path = tmp_path / "candidates.csv"
     _write_candidates_csv(csv_path)

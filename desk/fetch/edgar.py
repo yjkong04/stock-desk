@@ -228,8 +228,9 @@ def _total_between(periods: list[dict], after: date, through: date) -> float | N
     tolerance = timedelta(days=_YEAR_TOLERANCE_DAYS)
     total, cursor = 0.0, through
     while cursor - after > tolerance:
+        # Starting by the cursor means each step moves back, so a period of a few days can't be picked twice.
         ending_here = [p for p in periods if abs(date.fromisoformat(p["period_end"]) - cursor) <= tolerance
-                       and date.fromisoformat(p["start"]) >= after - tolerance]
+                       and after - tolerance <= date.fromisoformat(p["start"]) <= cursor]
         if not ending_here:
             return None
         period = min(ending_here, key=lambda p: abs(date.fromisoformat(p["period_end"]) - cursor))
