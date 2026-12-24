@@ -43,7 +43,7 @@ def render(conn, now: datetime) -> None:
                  'outcome to measure.</p>')
         return
     h = st.segmented_control("Horizon", list(game.HORIZON_LABELS), default="1m", key="score-horizon",
-                             format_func=game.HORIZON_LABELS.__getitem__, label_visibility="collapsed") or "1m"
+                             format_func=game.HORIZON_LABELS.__getitem__, label_visibility="collapsed", persist_state="session") or "1m"
     s = scorecard.summarize(df, h)
     table = pd.DataFrame({
         "Group": s["group"],

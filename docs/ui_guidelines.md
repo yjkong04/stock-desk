@@ -7,7 +7,8 @@ analytical — prioritize interpretability over visual complexity.
 
 Play, Practice, Scorecard, Portfolio, Watchlist, Research, Screening, Models, Holdings, Run log.
 `app.py` lists them in `PAGES`. Only the open tab renders, so a page must not rely on another
-page having run first.
+page having run first. Give every keyed input `persist_state="session"`, or its value (including
+unsaved text) is lost when the reader switches tabs.
 
 ## The game
 

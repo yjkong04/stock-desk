@@ -114,3 +114,41 @@ def test_is_local_address():
     assert not is_local_address("0.0.0.0")
     assert not is_local_address(None)
     assert not is_local_address("")
+
+
+def test_switching_tabs_keeps_unsaved_notes_and_filters(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from desk import db
+    from tests.helpers import fake_research_without_data
+
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
+    fake_research_without_data(monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for t in ("AAA", "BBB"):
+        db.add_ticker(conn, t, now)
+    db.upsert_universe_candidates(conn, [{"ticker": t, "name": t} for t in ("AAA", "BBB")], now)
+    db.upsert_universe_metrics(conn, [
+        {"ticker": t, "metric_key": "net_margin", "value": v, "category": "profitability", "as_of": None,
+         "source": "test", "retrieved_at": "2026-01-01"} for t, v in (("AAA", 0.1), ("BBB", 0.3))])
+    conn.close()
+
+    def go(page):
+        at.session_state["page"] = page
+        at.run()
+        assert not at.exception
+
+    at = open_app("Research")
+    at.text_area(key="notes-AAA").set_value("half-written thesis").run()
+    go("Screening")
+    at.slider(key="screen-net_margin").set_value((15.0, 30.0)).run()
+    go("Watchlist")
+    at.selectbox(key="watch-detail").set_value("BBB").run()
+    go("Play")
+    go("Research")
+    assert at.text_area(key="notes-AAA").value == "half-written thesis"
+    go("Screening")
+    assert at.slider(key="screen-net_margin").value == (15.0, 30.0)
+    go("Watchlist")
+    assert at.selectbox(key="watch-detail").value == "BBB"
