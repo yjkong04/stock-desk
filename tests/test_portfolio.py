@@ -96,6 +96,7 @@ def test_mark_to_market_tracks_spy_from_first_mark(conn):
     first = portfolio.mark_to_market(conn, date(2026, 11, 24))
     assert first == {"date": "2026-11-24", "portfolio_value": 25_000.0, "cash": 25_000.0, "spy_value": 25_000.0}
     second = portfolio.mark_to_market(conn, date(2026, 11, 25))
+    assert second is not None
     assert second["spy_value"] == pytest.approx(25_000 * 404 / 400)
     assert conn.execute("SELECT COUNT(*) FROM equity").fetchone()[0] == 2
 

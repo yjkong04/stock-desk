@@ -38,6 +38,7 @@ stock-desk/
 │   │                              #   drawdown, RSI, SPY-relative return (pure functions, unit-tested)
 │   ├── scorecard.py                # Outcome tracking + calibration (Brier score)
 │   ├── analyst.py                   # LLM-based per-ticker analysis (paper-trading only)
+│   ├── splits.py                       # Stock splits: stores fetched prices as they really traded
 │   ├── portfolio.py, rules.py, ...    # Paper-trading ledger logic
 │   │
 │   ├── fetch/
@@ -73,11 +74,20 @@ stock-desk/
 
 ## Known schema notes
 
-- `prices (ticker, date, open, close, adj_close, source)` — `open`/`close` are **unadjusted**,
-  used by the paper-trading ledger to match what a real fill would have paid. `adj_close` is
+- `prices (ticker, date, open, close, adj_close, source)` — `open`/`close` are **as traded**
+  (not adjusted for splits or dividends), used by the paper-trading ledger to match what a real fill
+  would have paid. Providers don't serve them that way; `desk/splits.py::store_prices` converts them,
+  and is the only path the nightly job uses to write prices. `adj_close` is
   **dividend/split-adjusted**, added for research use (total return, drawdown), and is `NULL`
   for rows from providers that don't supply it (currently: the Stooq fallback). See
   `docs/decisions/0002-adjusted-close-schema.md`.
+
+- `splits (ticker, ex_date, ratio, source)` — `ratio` is new shares per old share. Never applied to
+  stored rows: `db.split_factor` is used at read time by `portfolio.positions`, `portfolio.cost_basis`,
+  `scorecard`, `db.recent_closes` and `db.latest_close_on_or_before`.
+- `split_checks (ticker, checked_through)` — through which day a ticker's stored prices are known to be
+  as traded. No row means "refetch this ticker's whole stored history on the next run", which is how
+  databases from before splits were handled get repaired. See `docs/decisions/0008-stock-splits.md`.
 
 ## Not yet built
 

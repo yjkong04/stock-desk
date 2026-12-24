@@ -76,7 +76,9 @@ def test_watchlist_summary_and_run_log_keep_multiline_text_inside_html(tmp_path,
     from streamlit.testing.v1 import AppTest
 
     from desk import config, db
+    from tests.helpers import fake_research_without_data
 
+    fake_research_without_data(monkeypatch)
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
     monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
     conn = db.connect(config.DB_PATH)

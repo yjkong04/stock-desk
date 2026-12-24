@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from desk import config, db
-from tests.helpers import seed_prices
+from tests.helpers import fake_research_without_data, seed_prices
 
 UTC = timezone.utc
 
@@ -36,6 +36,7 @@ def test_model_performance_page_renders_with_enough_history(tmp_path, monkeypatc
     _seed_history(conn, "MSFT", 300.0)
     _seed_history(conn, "SPY", 400.0)
     conn.close()
+    fake_research_without_data(monkeypatch)
 
     app = str(Path(__file__).resolve().parent.parent / "app.py")
     at = AppTest.from_file(app, default_timeout=30).run()
