@@ -35,7 +35,7 @@ def is_trading_day(d: date) -> bool:
 def _at(d: date, column: str) -> datetime:
     if not is_trading_day(d):
         raise ValueError(f"{d} is not a trading day")
-    return _schedule().loc[d, column].to_pydatetime()
+    return _schedule()[column].loc[d].to_pydatetime()
 
 
 def session_open(d: date) -> datetime:

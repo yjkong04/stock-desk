@@ -68,7 +68,8 @@ def test_first_run_creates_proposal(env):
     assert p["ticker"] == "AAA" and p["status"] == "pending" and p["late"] == 0
     assert p["as_of_date"] == "2026-11-24"
     assert c.execute("SELECT COUNT(*) FROM equity").fetchone()[0] == 1
-    assert db.latest_digest(c)["text"] == "Quiet night."
+    digest = db.latest_digest(c)
+    assert digest is not None and digest["text"] == "Quiet night."
     assert db.latest_macro(c)["DGS10"]["value"] == 4.2
     assert (env.raw / "2026-11-24" / "ticker_AAA.json").exists()
     assert env.messages == ["1 proposal waiting for you."]
@@ -231,7 +232,7 @@ def test_spy_outage_also_skips_mark_to_market(env):
     assert "Mark-to-market skipped: no prices for SPY on 2026-11-24." in c.execute("SELECT notes FROM runs").fetchone()[0]
 
 
-def test_backfill_starts_the_day_after_the_last_stored_price(env):
+def test_backfill_overlaps_what_was_already_checked_for_splits(env):
     from datetime import date, timedelta
 
     from tests.helpers import seed_prices
@@ -239,6 +240,9 @@ def test_backfill_starts_the_day_after_the_last_stored_price(env):
     last = date(2026, 11, 24) - timedelta(days=20)  # Nov 4
     seed_prices(c, "AAA", {last: (100.0, 101.0)})
     seed_prices(c, "SPY", {date(2026, 11, 20): (400.0, 401.0)})
+    db.set_split_checked(c, "AAA", last)
+    db.set_split_checked(c, "SPY", date(2026, 11, 20))
+    c.commit()
     c.close()
     asked = []
 
@@ -248,8 +252,25 @@ def test_backfill_starts_the_day_after_the_last_stored_price(env):
 
     assert env.run(MIDNIGHT_WED, prices=recording) == "ok"
     starts = {t: s for ts, s in asked for t in ts}
-    assert starts["AAA"] == last + timedelta(days=1)
-    assert starts["SPY"] == date(2026, 11, 14)  # recent tickers keep the 10-day overlap
+    assert starts["AAA"] == last - timedelta(days=10)  # the gap is covered, plus the overlap
+    assert starts["SPY"] == date(2026, 11, 10)
+
+
+def test_ticker_never_checked_for_splits_is_fetched_from_its_first_stored_day(env):
+    from datetime import date
+
+    from tests.helpers import seed_prices
+    c = env.conn()
+    seed_prices(c, "AAA", {date(2026, 6, 1): (100.0, 101.0), date(2026, 11, 23): (100.0, 101.0)})
+    c.close()
+    asked = []
+
+    def recording(tickers, start, end):
+        asked.append((tuple(tickers), start))
+        return fake_prices(tickers, start, end)
+
+    assert env.run(MIDNIGHT_WED, prices=recording) == "ok"
+    assert {t: s for ts, s in asked for t in ts}["AAA"] == date(2026, 6, 1)
 
 
 def test_trade_without_evidence_is_dropped_not_failed(env):

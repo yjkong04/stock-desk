@@ -47,6 +47,10 @@ class FakeResponse:
     def __init__(self, text: str = "", json_data=None, status: int = 200):
         self.text, self._json, self.status_code = text, json_data, status
 
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
+
     def json(self):
         return self._json
 
@@ -66,3 +70,38 @@ class FakeSession:
         if url not in self.routes:
             return FakeResponse(status=404)
         return self.routes[url]
+
+
+from desk import market_calendar as mc  # noqa: E402
+
+
+class FakeYahoo:
+    """Daily prices the way Yahoo serves them: once a split has happened, all earlier prices are restated.
+
+    `traded` is each ticker's price before any split, constant so that every change comes from a split."""
+
+    def __init__(self, traded: dict[str, float], splits: dict[str, dict[date, float]]):
+        self.traded, self.splits = traded, splits
+
+    def __call__(self, tickers, start, end, today=None):
+        today = today or end
+        rows = []
+        for t in tickers:
+            happened = {ex: ratio for ex, ratio in self.splits.get(t, {}).items() if ex <= today}
+            price = self.traded[t]
+            for ratio in happened.values():
+                price /= ratio
+            for d in mc.sessions(start, min(end, today)):
+                rows.append({"ticker": t, "date": d.isoformat(), "open": price, "close": price,
+                             "adj_close": price, "split_ratio": happened.get(d), "source": "test"})
+        return rows, []
+
+
+def fake_research_without_data(monkeypatch) -> None:
+    """For whole-app tests about other tabs: AppTest renders every tab, and the Research tab opens on the
+    first watchlist ticker, which would otherwise fetch its prices and overview live."""
+    from desk.fetch import company
+    from desk.ui.pages import research_page
+
+    monkeypatch.setattr(research_page, "_overview", lambda t: company.overview(t, loader=lambda _: {}))
+    monkeypatch.setattr(research_page, "_price_history", lambda t: [])

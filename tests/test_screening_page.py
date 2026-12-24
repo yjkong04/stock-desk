@@ -5,6 +5,7 @@ import pytest
 
 from desk import config, db
 from desk.ui.pages import screening_page as s
+from tests.helpers import fake_research_without_data
 
 UTC = timezone.utc
 
@@ -150,6 +151,7 @@ def test_screening_page_add_to_watchlist_button_and_full_watchlist_error(tmp_pat
     for i in range(config.MAX_WATCHLIST):
         db.add_ticker(conn, f"T{chr(65 + i)}", now)
     conn.close()
+    fake_research_without_data(monkeypatch)
 
     app = str(Path(__file__).resolve().parent.parent / "app.py")
     at = AppTest.from_file(app, default_timeout=30).run()

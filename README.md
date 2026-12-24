@@ -118,7 +118,7 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 ```
 
 - **The nightly job does the work but decides nothing.** Claude suggests trades. Code enforces the rules and rejects any proposal that cites a source the job didn't fetch. If one ticker fails, the others still run, and the 10am retry redoes only the failed tickers.
-- **SQLite is the single source of truth.** Positions and cash are derived from the fills, so they can't drift out of sync.
+- **SQLite is the single source of truth.** Positions and cash are derived from the fills (and recorded stock splits), so they can't drift out of sync.
 - **Two privacy boundaries.** Claude never sees your real holdings, and the dashboard refuses to run on any address other than your own machine.
 
 | Piece | File(s) |
@@ -127,7 +127,8 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | Data sources | `desk/fetch/` (prices, edgar, news, macro, bundle) |
 | AI step | `desk/analyst.py` — Sonnet per ticker, Opus for the nightly digest |
 | Rules, ledger, scorecard | `desk/rules.py`, `desk/portfolio.py`, `desk/scorecard.py` |
-| Nightly job / schedule | `nightly.py`, `scripts/install_launchd.py` |
+| Stock splits | `desk/splits.py` |
+| Nightly job / schedule | `nightly.py`, `desk/power.py` (keeps the Mac awake, waits for Wi-Fi), `scripts/install_launchd.py` |
 | Dashboard | `app.py`, `desk/ui/` |
 | Real holdings (optional, local only) | `desk/holdings.py`, `desk/ui/pages/holdings_page.py` |
 
@@ -151,12 +152,14 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | What | How |
 |---|---|
 | Check last night's run | Run log tab, or `tail data/logs/nightly.log data/logs/nightly.err.log` |
-| Keep the schedule running (macOS) | Leave the machine on or asleep (not shut down), or run `sudo pmset repeat wakeorpoweron MTWRFSU 23:55:00` |
+| Keep the schedule running (macOS) | Leave the Mac plugged in with the lid open, and run `sudo pmset repeat wakeorpoweron MTWRFSU 23:55:00` once so it wakes before midnight. The job keeps the Mac awake while it runs, but it can't stop the sleep that closing the lid causes |
 | Refresh Holdings | Drop a new brokerage positions export (CSV) into the directory set by `DESK_FIDELITY_DIR` (default `~/Documents/Finance/fidelity`) |
 | Fund fees on Holdings | Add rows to `data/expense_ratios.csv` (`ticker,expense_ratio_pct`) |
 | Claude usage | Roughly one Sonnet call per ticker plus one Opus call per night; trim the watchlist if you hit limits |
 | Turn the schedule off (macOS) | `launchctl bootout gui/$(id -u)/com.stockdesk.nightly && rm ~/Library/LaunchAgents/com.stockdesk.nightly.plist` |
-| Run tests | `uv run pytest -q` |
+| Run tests | `uv run pytest -q` (offline; no API keys needed) |
+| Check types | `uv run pyright` |
+| Checks on GitHub | `.github/workflows/checks.yml` runs both on every pull request and every push to `main` |
 
 ## Agentic development workflow
 
@@ -187,10 +190,16 @@ otherwise only live in a chat transcript.
 
 ## Known limitations (v1)
 
-- The paper-trading ledger and scorecard use unadjusted prices on purpose (to match what a real
-  fill would have paid), so a stock split still distorts that ticker's paper position and
-  scorecard. A separate `adj_close` column (dividend/split-adjusted) exists for research use.
-- Insider trades are listed as Form 4 filings (date and link), not parsed amounts.
+- Stock splits, forward and reverse, are handled: share counts, cost basis, portfolio value and call
+  scores all account for them, and the trade log keeps what really traded. This relies on Yahoo
+  listing the split. If prices jump to a new share basis with no split listed, that ticker's prices are
+  ignored for the night and the Run log says so. Fractional shares left by a reverse split are kept, not
+  paid out in cash. Details: `docs/decisions/0008-stock-splits.md`.
+- Dividends aren't credited, in the paper portfolio or in SPY's side of the comparison.
+- Insider trades come from Form 4 filings. One that can't be read, and any past the newest 40 per ticker in
+  a night, shows only its date and link. Corrected filings (Form 4/A) aren't included. The SEC uses the
+  same codes for open-market and private trades, so the two can't be told apart.
 - Free news gives headlines and short summaries, not full articles.
-- The scheduled run needs your machine awake. Missed nights show as "Missed" on the Brief.
+- The scheduled run needs your machine awake until it finishes (about 20 minutes for 20 tickers). If the Mac sleeps
+  partway, the tickers it was analyzing can fail. Missed nights show as "Missed" on the Brief.
 - The launchd scheduling scripts are macOS-only; on other platforms, run `nightly.py` on your own schedule (e.g. cron).
