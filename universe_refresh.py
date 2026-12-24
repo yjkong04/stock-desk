@@ -16,9 +16,9 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Protocol
 
 from desk import clock, config, db, lock, signals, splits, valuation
 from desk.fetch import company, prices, throttle
@@ -35,13 +35,21 @@ def load_candidates(path: Path = CANDIDATES_PATH) -> list[dict]:
                 for row in csv.DictReader(f)]
 
 
+class FundamentalsSource(Protocol):
+    """The one part of Edgar this job uses, so tests can pass a fake."""
+
+    def fundamentals(self, ticker: str) -> dict[str, dict]: ...
+
+
 @dataclass
 class Deps:
     fetch_prices: Callable = prices.fetch_prices
-    edgar: Edgar | None = None
+    edgar: FundamentalsSource | None = None  # None if SEC_USER_AGENT isn't set
     company_overview: Callable = company.overview
-    edgar_limiter: "throttle.RateLimiter | None" = None
-    yfinance_limiter: "throttle.RateLimiter | None" = None
+    edgar_limiter: throttle.RateLimiter = field(
+        default_factory=lambda: throttle.RateLimiter(config.UNIVERSE_EDGAR_CALLS_PER_SECOND))
+    yfinance_limiter: throttle.RateLimiter = field(
+        default_factory=lambda: throttle.RateLimiter(config.UNIVERSE_YFINANCE_CALLS_PER_SECOND))
 
 
 def default_deps() -> Deps:
@@ -49,9 +57,7 @@ def default_deps() -> Deps:
         edgar = Edgar(config.SEC_USER_AGENT)
     except Exception:
         edgar = None
-    return Deps(edgar=edgar,
-                edgar_limiter=throttle.RateLimiter(config.UNIVERSE_EDGAR_CALLS_PER_SECOND),
-                yfinance_limiter=throttle.RateLimiter(config.UNIVERSE_YFINANCE_CALLS_PER_SECOND))
+    return Deps(edgar=edgar)
 
 
 def run_price(*, now, db_path, lock_path, deps: Deps) -> str:
@@ -130,6 +136,10 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
         db.upsert_universe_candidates(conn, candidates, now)
         tickers = db.universe_candidate_tickers(conn)
         run_id = db.create_universe_run(conn, "fundamentals", now)
+        if deps.edgar is None:
+            db.finish_universe_run(conn, run_id, "failed", "SEC client unavailable: check SEC_USER_AGENT in .env",
+                                   clock.utcnow())
+            return "failed"
 
         ok = 0
         metric_rows = []

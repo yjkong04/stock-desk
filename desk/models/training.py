@@ -56,8 +56,8 @@ def feature_matrix(rows: Sequence[dict], feature_keys: Sequence[str] = FEATURE_K
     y: list[float] = []
     kept_rows: list[dict] = []
     for row in rows:
-        vector = [row.get(key) for key in feature_keys]
-        if any(v is None for v in vector):
+        vector = [row[key] for key in feature_keys if row.get(key) is not None]
+        if len(vector) < len(feature_keys):
             continue
         X.append(vector)
         y.append(row[label_key])

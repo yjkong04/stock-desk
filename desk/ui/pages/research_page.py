@@ -188,7 +188,7 @@ def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, histor
                 else:
                     source_text = (f'Generic benchmark ({metric_info["peer_count"]} peers, not enough '
                                    "tracked in this sector)")
-                metric_label = label_with_help(LABELS.get(metric_key, metric_key.replace("_", " ")), metric_key)
+                metric_label = label_with_help(LABELS.get(metric_key) or metric_key.replace("_", " "), metric_key)
                 show(f'<p class="sd-body"><span class="sd-num">{esc(value_text)}</span> '
                      f'{metric_label} -- '
                      f'score {metric_info["score"]:.1f} '

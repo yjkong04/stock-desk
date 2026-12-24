@@ -196,5 +196,6 @@ def test_latest_universe_run_filters_by_kind(tmp_path):
     db.finish_universe_run(conn, price_run, "ok", None, now)
     fund_run = db.create_universe_run(conn, "fundamentals", now)
     db.finish_universe_run(conn, fund_run, "ok", None, now)
-    assert db.latest_universe_run(conn, "price")["id"] == price_run
-    assert db.latest_universe_run(conn, "fundamentals")["id"] == fund_run
+    latest_price, latest_fund = db.latest_universe_run(conn, "price"), db.latest_universe_run(conn, "fundamentals")
+    assert latest_price is not None and latest_price["id"] == price_run
+    assert latest_fund is not None and latest_fund["id"] == fund_run
