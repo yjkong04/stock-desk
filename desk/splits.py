@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 _MIN_RATIO_TO_CHECK = 1.5
 # Overlapping days should match what's stored. A gap this large isn't a routine data correction.
 _MAX_UNEXPLAINED_CHANGE = 1.2
+# The same split listed again within this many days of a recorded one is a corrected date, not a second split.
+_MAX_DATE_CORRECTION_DAYS = 10
 
 
 def describe(ratio: float) -> str:
@@ -74,6 +76,22 @@ def _unexplained_change(conn, ticker: str, rows: list[dict], through: date) -> f
     return typical if abs(math.log(typical)) > math.log(_MAX_UNEXPLAINED_CHANGE) else None
 
 
+def _moved_splits(known: dict[str, float], new: dict[str, float], reported: dict[str, float],
+                  first_fetched: str) -> dict[str, str]:
+    """Recorded splits that the provider now lists on another day, as old ex-date -> new ex-date.
+
+    Only splits inside the fetched days count: the provider would have listed those again if they stood."""
+    moved = {}
+    for old, ratio in known.items():
+        if old < first_fetched or old in reported:
+            continue
+        for ex, new_ratio in new.items():
+            gap = abs((date.fromisoformat(ex) - date.fromisoformat(old)).days)
+            if math.isclose(ratio, new_ratio) and gap <= _MAX_DATE_CORRECTION_DAYS:
+                moved[old] = ex
+    return moved
+
+
 def store_prices(conn, fetched: list[dict], day: date) -> list[str]:
     """Save fetched prices up to `day` as traded, along with any splits. Returns notes for the run log.
 
@@ -84,12 +102,21 @@ def store_prices(conn, fetched: list[dict], day: date) -> list[str]:
     for r in fetched:
         by_ticker.setdefault(r["ticker"], []).append(r)
 
-    for ticker, rows in sorted(by_ticker.items()):
+    for ticker, all_rows in sorted(by_ticker.items()):
+        rows = [r for r in all_rows if r["open"] > 0 and r["close"] > 0]
+        if len(rows) < len(all_rows):
+            n = len(all_rows) - len(rows)
+            notes.append(f"{ticker}: {n} day{'' if n == 1 else 's'} with an impossible price ignored")
+        if not rows:
+            continue
+        first_fetched = min(r["date"] for r in rows)
         # Only providers that report splits set this key (Stooq doesn't).
         splits_reported = all("split_ratio" in r for r in rows)
         reported = {r["date"]: r["split_ratio"] for r in rows if r.get("split_ratio")}
         known = db.splits_for(conn, ticker)
         new = {ex: ratio for ex, ratio in reported.items() if known.get(ex) != ratio}
+        moved = _moved_splits(known, new, reported, first_fetched)
+        known = {ex: ratio for ex, ratio in known.items() if ex not in moved}
 
         as_traded = [r for r in to_as_traded(rows, {**known, **reported}) if r["date"] <= day.isoformat()]
         checked = db.split_checked_through(conn, ticker)
@@ -104,11 +131,15 @@ def store_prices(conn, fetched: list[dict], day: date) -> list[str]:
                              "and no stock split is on record to explain it")
                 continue
 
+        for old, ex in sorted(moved.items()):
+            db.delete_split(conn, ticker, old)
+            notes.append(f"Stock split date corrected: {ticker}, moved from {old} to {ex}")
         for ex, ratio in sorted(new.items()):
             db.save_split(conn, ticker, ex, ratio, rows[0]["source"])
             notes.append(f"Stock split recorded: {ticker} {describe(ratio)} on {ex}")
         first_stored = db.first_price_date(conn, ticker)
-        if new and first_stored and min(r["date"] for r in rows) > first_stored.isoformat():
+        unsure_of_older_rows = bool(new) or (checked is None and bool(known))
+        if unsure_of_older_rows and first_stored and first_fetched > first_stored.isoformat():
             # The split may have been priced into older rows before it was listed. Fetch them all next time.
             db.clear_split_checked(conn, ticker)
         elif splits_reported:

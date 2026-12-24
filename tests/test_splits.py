@@ -135,3 +135,42 @@ def test_recent_closes_and_signals_see_no_crash(conn):
     conn.execute("DELETE FROM prices WHERE date>='2026-11-24'")
     assert db.latest_close_on_or_before(conn, "AAA", D24) == pytest.approx(100)
     assert db.latest_close_on_or_before(conn, "AAA", D23) == pytest.approx(1000)
+
+
+def test_split_whose_date_is_corrected_is_not_counted_twice(conn):
+    """First seen a day late (its own day had no price yet), then listed on the right day."""
+    right, _ = FakeYahoo({"AAA": 1000.0}, {"AAA": {D24: 10.0}})(["AAA"], D20, D25, today=D25)
+    late = [{**r, "split_ratio": 10.0 if r["date"] == "2026-11-25" else None}
+            for r in right if r["date"] != "2026-11-24"]
+    splits.store_prices(conn, late, D25)
+    assert db.splits_for(conn, "AAA") == {"2026-11-25": 10.0}
+    notes = splits.store_prices(conn, right, D25)
+    assert db.splits_for(conn, "AAA") == {"2026-11-24": 10.0}
+    assert "moved from 2026-11-25" in " ".join(notes)
+    assert list(_closes(conn).values()) == pytest.approx([1000, 1000, 100, 100])
+
+
+def test_known_split_outside_the_fetched_days_is_kept(conn):
+    splits.store_prices(conn, FakeYahoo({"AAA": 1000.0}, {"AAA": {D23: 2.0}})(["AAA"], D20, D23, today=D23)[0], D23)
+    yahoo = FakeYahoo({"AAA": 1000.0}, {"AAA": {D23: 2.0, D25: 2.0}})
+    splits.store_prices(conn, yahoo(["AAA"], D24, D25, today=D25)[0], D25)
+    assert db.splits_for(conn, "AAA") == {"2026-11-23": 2.0, "2026-11-25": 2.0}
+
+
+def test_repair_that_misses_the_oldest_days_is_tried_again(conn):
+    start = date(2026, 10, 1)
+    yahoo = FakeYahoo({"AAA": 1000.0}, {"AAA": {D25: 10.0}})
+    splits.store_prices(conn, _unlisted(yahoo(["AAA"], start, D25, today=D25)[0]), D25)
+    for _ in range(2):  # listed, then a repair run that comes back short
+        splits.store_prices(conn, yahoo(["AAA"], D20, D27, today=D27)[0], D27)
+        assert db.split_checked_through(conn, "AAA") is None
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0])
+def test_impossible_prices_are_dropped_not_fatal(conn, bad):
+    rows, _ = FakeYahoo({"AAA": 1000.0, "BBB": 50.0}, {"AAA": {D25: 10.0}})(["AAA", "BBB"], D20, D25, today=D25)
+    rows[2]["close"] = bad  # AAA on Nov 24, the last day before its split
+    notes = splits.store_prices(conn, rows, D25)
+    assert "AAA: 1 day with an impossible price ignored" in notes
+    assert list(_closes(conn)) == ["2026-11-20", "2026-11-23", "2026-11-25"]
+    assert len(_closes(conn, "BBB")) == 4

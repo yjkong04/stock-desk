@@ -228,6 +228,11 @@ def save_split(conn, ticker: str, ex_date: str, ratio: float, source: str) -> No
                  (ticker, ex_date, ratio, source))
 
 
+def delete_split(conn, ticker: str, ex_date: str) -> None:
+    """Doesn't commit either."""
+    conn.execute("DELETE FROM splits WHERE ticker=? AND ex_date=?", (ticker, ex_date))
+
+
 def split_checked_through(conn, ticker: str) -> date | None:
     """Prices up to this day are known to be stored as traded. None: never checked (e.g. an older database)."""
     row = conn.execute("SELECT checked_through FROM split_checks WHERE ticker=?", (ticker,)).fetchone()

@@ -66,6 +66,8 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
             sub = cast(pd.DataFrame, df[t])
         else:
             sub = df
+        # Yahoo sometimes serves 0 where it has no price. That's a missing price, not a real one.
+        sub = sub.assign(Open=sub["Open"].where(sub["Open"] > 0), Close=sub["Close"].where(sub["Close"] > 0))
         # Taken before incomplete rows are dropped: a split can land on a day without a price.
         ratios = _split_ratios(sub) if "Stock Splits" in sub.columns else None
         sub = sub.dropna(subset=["Open", "Close"])

@@ -157,3 +157,9 @@ def test_split_with_no_priced_day_after_it_leaves_the_rows_unchecked():
     df = _split_frame([("2026-11-23", 10.0, 10.0, 0.0), ("2026-11-24", None, None, 10.0)])
     rows, _ = prices.frame_to_rows(df, ["AAA"], "yfinance")
     assert len(rows) == 1 and "split_ratio" not in rows[0]
+
+
+def test_split_on_a_zero_price_day_moves_to_the_next_priced_day():
+    df = _split_frame([("2026-11-23", 10.0, 10.0, 0.0), ("2026-11-24", 0.0, 0.0, 10.0), ("2026-11-25", 10.0, 10.0, 0.0)])
+    rows, _ = prices.frame_to_rows(df, ["AAA"], "yfinance")
+    assert [(r["date"], r["split_ratio"]) for r in rows] == [("2026-11-23", None), ("2026-11-25", 10.0)]
