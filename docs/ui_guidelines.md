@@ -38,6 +38,10 @@ Modeled on how Kalshi's product is laid out (looked at live on 2026-12-24), with
 - **No side is preselected** on the ticket, so the page never leans toward trading.
 - **The Scorecard is a leaderboard page**: a points chart, ranked columns, then groups of calls as rows with a bar
   and a percentage pill.
+- **Other pages reuse those parts**: a main column with a card beside it (Practice, Portfolio, Watchlist, Holdings,
+  Research), a filter rail on the left (Screening), and one item per row with its number on the right. Building
+  blocks are in `desk/ui/components.py`: `market_head`, `fact_row`, `option_row`.
+- On a phone-width window the side card moves below, and long rows wrap instead of squeezing.
 - Charts: green for the subject (stock, portfolio, you), blue for SPY or the rival. Always name both in a legend.
 - Archivo is bundled in `static/fonts` with its license. Never load a font from the internet.
 

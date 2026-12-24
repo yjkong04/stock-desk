@@ -22,6 +22,7 @@ def _style(chart):
     return (chart.configure_view(strokeWidth=0)
             .configure_axis(grid=False, domain=False, ticks=False, labelColor=TOKENS["ink_muted"],
                             labelFont=SANS, labelFontSize=11, title=None)
+            .configure_axisX(labelFlush=16)
             .configure_axisY(orient="right", grid=True, gridDash=[1, 4], gridColor=TOKENS["quiet"], tickCount=4))
 
 

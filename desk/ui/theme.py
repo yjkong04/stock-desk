@@ -219,6 +219,11 @@ button:focus-visible { outline: 2px solid $benchmark !important; outline-offset:
   [class*="st-key-row-"] [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 42% !important; }
   .sd-head .sd-tile { width: 54px; height: 54px; font-size: 17px; border-radius: 12px; }
   .sd-head .sd-tile-long { width: auto; }
+  .sd-row > :first-child { flex: 1 1 50%; min-width: 0; }
+  .sd-row .sd-end { flex: 0 1 auto; max-width: 50%; }
+  .sd-option { flex-wrap: wrap; gap: 4px 14px; }
+  .sd-option > :first-child { flex: 1 1 100%; }
+  .sd-option > small { flex: 1; }
 }
 
 [data-testid="stDataFrame"] { border: 1px solid $hairline; border-radius: 12px; }
