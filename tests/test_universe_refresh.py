@@ -115,7 +115,7 @@ def test_price_refresh_respects_lock(tmp_path, monkeypatch):
 
 
 class FakeEdgar:
-    def __init__(self, fundamentals_by_ticker: dict, missing: set = frozenset()):
+    def __init__(self, fundamentals_by_ticker: dict, missing: frozenset = frozenset()):
         self.fundamentals_by_ticker = fundamentals_by_ticker
         self.missing = missing
 
@@ -194,7 +194,7 @@ def test_fundamentals_refresh_records_sec_coverage_gap_without_aborting(tmp_path
     db.connect(db_path).close()
 
     deps = universe_refresh.Deps(
-        edgar=FakeEdgar({"AAA": _fundamentals_row()}, missing={"BBB"}),
+        edgar=FakeEdgar({"AAA": _fundamentals_row()}, missing=frozenset({"BBB"})),
         company_overview=lambda t: {"market_cap": 5_000_000.0},
         edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
         yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
@@ -250,3 +250,16 @@ def test_price_refresh_stores_prices_as_traded_after_a_split(tmp_path, monkeypat
     assert db.get_price(conn, "AAA", date(2026, 11, 27), "close") == 100.0
     assert db.splits_for(conn, "AAA") == {"2026-11-27": 10.0}
     assert "AAA 10-for-1" in conn.execute("SELECT notes FROM universe_runs").fetchone()[0]
+
+
+def test_fundamentals_refresh_without_sec_access_fails_once_with_the_reason(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    db_path = tmp_path / "desk.db"
+
+    status = universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=tmp_path / "f.lock",
+                                               deps=universe_refresh.Deps(edgar=None))
+    assert status == "failed"
+    run = db.connect(db_path).execute("SELECT status, notes FROM universe_runs").fetchone()
+    assert run["status"] == "failed" and "SEC_USER_AGENT" in run["notes"]
