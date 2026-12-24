@@ -118,7 +118,7 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 ```
 
 - **The nightly job does the work but decides nothing.** Claude suggests trades. Code enforces the rules and rejects any proposal that cites a source the job didn't fetch. If one ticker fails, the others still run, and the 10am retry redoes only the failed tickers.
-- **SQLite is the single source of truth.** Positions and cash are derived from the fills, so they can't drift out of sync.
+- **SQLite is the single source of truth.** Positions and cash are derived from the fills (and recorded stock splits), so they can't drift out of sync.
 - **Two privacy boundaries.** Claude never sees your real holdings, and the dashboard refuses to run on any address other than your own machine.
 
 | Piece | File(s) |
@@ -127,6 +127,7 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | Data sources | `desk/fetch/` (prices, edgar, news, macro, bundle) |
 | AI step | `desk/analyst.py` — Sonnet per ticker, Opus for the nightly digest |
 | Rules, ledger, scorecard | `desk/rules.py`, `desk/portfolio.py`, `desk/scorecard.py` |
+| Stock splits | `desk/splits.py` |
 | Nightly job / schedule | `nightly.py`, `scripts/install_launchd.py` |
 | Dashboard | `app.py`, `desk/ui/` |
 | Real holdings (optional, local only) | `desk/holdings.py`, `desk/ui/pages/holdings_page.py` |
@@ -187,9 +188,12 @@ otherwise only live in a chat transcript.
 
 ## Known limitations (v1)
 
-- The paper-trading ledger and scorecard use unadjusted prices on purpose (to match what a real
-  fill would have paid), so a stock split still distorts that ticker's paper position and
-  scorecard. A separate `adj_close` column (dividend/split-adjusted) exists for research use.
+- Stock splits, forward and reverse, are handled: share counts, cost basis, portfolio value and call
+  scores all account for them, and the trade log keeps what really traded. This relies on Yahoo
+  listing the split. If prices jump to a new share basis with no split listed, that ticker's prices are
+  ignored for the night and the Run log says so. Fractional shares left by a reverse split are kept, not
+  paid out in cash. Details: `docs/decisions/0008-stock-splits.md`.
+- Dividends aren't credited, in the paper portfolio or in SPY's side of the comparison.
 - Insider trades are listed as Form 4 filings (date and link), not parsed amounts.
 - Free news gives headlines and short summaries, not full articles.
 - The scheduled run needs your machine awake. Missed nights show as "Missed" on the Brief.

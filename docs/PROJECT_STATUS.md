@@ -55,6 +55,12 @@ when code was merely written.
   PR #1's trend chart, reintroduced via this new code path — fixed with a regression test. See
   `docs/decisions/0005-composite-scoring.md`.
 
+- [x] **Stock splits in the paper ledger**: prices are stored as traded, splits are recorded in their own
+  table, and share counts, cost basis, portfolio value and call scores are derived from fills + splits.
+  Older databases are repaired on their first run. Tests: `tests/test_splits.py`,
+  `tests/test_split_ledger.py`. See `docs/decisions/0008-stock-splits.md`. Not yet verified against a
+  live Yahoo response containing a real split.
+
 ## In progress
 
 - Nothing currently in progress.
