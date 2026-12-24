@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from desk import analyst, clock, config, db, lock, portfolio, scorecard, signals, snapshot
+from desk import analyst, clock, config, db, lock, portfolio, power, scorecard, signals, snapshot
 from desk import market_calendar as mc
 from desk import notify as notify_mod
 from desk.fetch import bundle, macro, news, prices
@@ -220,6 +220,8 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
 
 def main() -> int:
     config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    power.keep_awake()
+    power.wait_for_network()
     status = run(now=clock.utcnow(), db_path=config.DB_PATH, raw_dir=config.RAW_DIR,
                  lock_path=config.LOCK_PATH, deps=default_deps())
     print(f"{clock.iso(clock.utcnow())} nightly: {status}", flush=True)
