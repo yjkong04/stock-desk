@@ -5,12 +5,13 @@ usable (non-None, non-zero denominators). Per CLAUDE.md section 4, a missing
 input is never silently filled with zero or an average -- the ratio simply
 does not appear in the output dict.
 
-Inputs come from two independently-sourced places:
+Inputs come from two sources, SEC filings and Yahoo Finance:
 - `fundamentals`: the dict returned by desk.fetch.edgar.Edgar.fundamentals(),
   keyed by revenue/net_income/operating_cash_flow/cash/long_term_debt/
   total_assets/total_liabilities/stockholders_equity/capital_expenditures,
   each a {"value", "period_end", "form", "tag", "start"} dict (any key may
   be absent).
+- `trailing_year`: the dict returned by desk.fetch.edgar.trailing_year(), the same shape.
 - `market_cap`: a float from the company overview, or None if unavailable.
 
 Each computed ratio also carries its `category` (matching CLAUDE.md section
@@ -94,27 +95,36 @@ def _period_end(fundamentals: dict, key: str) -> str | None:
     return f.get("period_end") if isinstance(f, dict) else None
 
 
-def compute_ratios(fundamentals: dict, market_cap: float | None) -> dict[str, dict]:
-    """Compute whichever valuation/profitability/financial-health ratios are
+def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | None) -> dict[str, dict]:
+    """`fundamentals` holds each metric's latest reported figure, often a single quarter.
+    `trailing_year` (edgar.trailing_year) holds the last 12 months of revenue, profit and cash flow.
+    Price multiples need the full year: dividing by one quarter makes a stock look about four times as
+    expensive as it is, and desk/scoring.py's thresholds assume annual figures.
+
+    Compute whichever valuation/profitability/financial-health ratios are
     supported by the given inputs. Ratios whose required inputs are missing
     or whose denominator is zero/None are simply absent from the result."""
     result: dict[str, dict] = {}
 
     revenue = _fact_value(fundamentals, "revenue")
     net_income = _fact_value(fundamentals, "net_income")
-    operating_cash_flow = _fact_value(fundamentals, "operating_cash_flow")
     cash = _fact_value(fundamentals, "cash")
     long_term_debt = _fact_value(fundamentals, "long_term_debt")
     total_assets = _fact_value(fundamentals, "total_assets")
     total_liabilities = _fact_value(fundamentals, "total_liabilities")
 
+    revenue_year = _fact_value(trailing_year, "revenue")
+    net_income_year = _fact_value(trailing_year, "net_income")
+    cash_flow_year = _fact_value(trailing_year, "operating_cash_flow")
+    capex_year = _fact_value(trailing_year, "capital_expenditures")
+
     # Price/Sales needs a usable market cap and positive revenue.
-    if market_cap is not None and market_cap > 0 and revenue is not None and revenue > 0:
+    if market_cap is not None and market_cap > 0 and revenue_year is not None and revenue_year > 0:
         result["price_to_sales"] = {
-            "value": round(market_cap / revenue, 4),
+            "value": round(market_cap / revenue_year, 4),
             "label": "Price/Sales",
             "category": "valuation",
-            "as_of": _period_end(fundamentals, "revenue"),
+            "as_of": _period_end(trailing_year, "revenue"),
             "inputs": ["market_cap", "revenue"],
         }
 
@@ -129,13 +139,15 @@ def compute_ratios(fundamentals: dict, market_cap: float | None) -> dict[str, di
             "inputs": ["net_income", "revenue"],
         }
 
-    # Operating cash flow margin: same guard, operating_cash_flow may be negative.
-    if revenue is not None and revenue > 0 and operating_cash_flow is not None:
+    # Operating cash flow margin: same guard, operating_cash_flow may be negative. Over 12 months, because a
+    # 10-Q gives cash flow for the year to date but revenue for the quarter, which can't be divided.
+    if (revenue_year is not None and revenue_year > 0 and cash_flow_year is not None
+            and _period_end(trailing_year, "operating_cash_flow") == _period_end(trailing_year, "revenue")):
         result["operating_cash_flow_margin"] = {
-            "value": round(operating_cash_flow / revenue, 4),
+            "value": round(cash_flow_year / revenue_year, 4),
             "label": "Operating cash flow margin",
             "category": "profitability",
-            "as_of": _period_end(fundamentals, "revenue"),
+            "as_of": _period_end(trailing_year, "revenue"),
             "inputs": ["operating_cash_flow", "revenue"],
         }
 
@@ -162,19 +174,18 @@ def compute_ratios(fundamentals: dict, market_cap: float | None) -> dict[str, di
         }
 
     stockholders_equity = _fact_value(fundamentals, "stockholders_equity")
-    capital_expenditures = _fact_value(fundamentals, "capital_expenditures")
 
     # P/E = market_cap / net_income directly, per docs/decisions/0007 -- market_cap already
     # encodes price x shares, so this is algebraically equivalent to (price per share) / EPS
     # without needing shares outstanding as an intermediate (and without fetching the dei
     # namespace that would require). A loss-making company (net_income <= 0) has no meaningful
     # P/E, so it's skipped rather than shown as negative or near-infinite.
-    if market_cap is not None and market_cap > 0 and net_income is not None and net_income > 0:
+    if market_cap is not None and market_cap > 0 and net_income_year is not None and net_income_year > 0:
         result["price_to_earnings"] = {
-            "value": round(market_cap / net_income, 4),
+            "value": round(market_cap / net_income_year, 4),
             "label": "Price/Earnings",
             "category": "valuation",
-            "as_of": _period_end(fundamentals, "net_income"),
+            "as_of": _period_end(trailing_year, "net_income"),
             "inputs": ["market_cap", "net_income"],
         }
 
@@ -190,15 +201,16 @@ def compute_ratios(fundamentals: dict, market_cap: float | None) -> dict[str, di
 
     # P/FCF: free cash flow = operating cash flow - capex. Only meaningful when positive --
     # a company burning cash has no meaningful "price per dollar of free cash flow."
-    if (market_cap is not None and market_cap > 0 and operating_cash_flow is not None
-            and capital_expenditures is not None):
-        free_cash_flow = operating_cash_flow - capital_expenditures
+    if (market_cap is not None and market_cap > 0 and cash_flow_year is not None and capex_year is not None
+            and _period_end(trailing_year, "operating_cash_flow")
+            == _period_end(trailing_year, "capital_expenditures")):
+        free_cash_flow = cash_flow_year - capex_year
         if free_cash_flow > 0:
             result["price_to_free_cash_flow"] = {
                 "value": round(market_cap / free_cash_flow, 4),
                 "label": "Price/Free cash flow",
                 "category": "valuation",
-                "as_of": _period_end(fundamentals, "operating_cash_flow"),
+                "as_of": _period_end(trailing_year, "operating_cash_flow"),
                 "inputs": ["market_cap", "operating_cash_flow", "capital_expenditures"],
             }
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import threading
 import time
-from datetime import date
+from datetime import date, timedelta
 
 import requests
 
@@ -216,6 +216,58 @@ def quarterly_only(history: dict[str, list[dict]]) -> dict[str, list[dict]]:
             result[name] = quarterly
         elif annual:
             result[name] = annual
+    return result
+
+
+_YEAR_TOLERANCE_DAYS = 10  # fiscal years of 52 or 53 weeks end on slightly different dates
+
+
+def _total_between(periods: list[dict], after: date, through: date) -> float | None:
+    """The sum of reported periods that together cover the days after `after` up to `through`, or None if
+    there's a gap. Works backwards from the end, one period at a time."""
+    tolerance = timedelta(days=_YEAR_TOLERANCE_DAYS)
+    total, cursor = 0.0, through
+    while cursor - after > tolerance:
+        ending_here = [p for p in periods if abs(date.fromisoformat(p["period_end"]) - cursor) <= tolerance
+                       and date.fromisoformat(p["start"]) >= after - tolerance]
+        if not ending_here:
+            return None
+        period = min(ending_here, key=lambda p: abs(date.fromisoformat(p["period_end"]) - cursor))
+        total += period["value"]
+        cursor = date.fromisoformat(period["start"]) - timedelta(days=1)
+    return total
+
+
+def trailing_year(history: dict[str, list[dict]]) -> dict[str, dict]:
+    """Each flow metric (revenue, profit, cash flow) summed over the 12 months to its latest period end.
+
+    Takes the unfiltered history(). Two things rule out adding up the last four entries: companies don't file
+    a separate fourth quarter, and 10-Qs give cash flow only for the year to date. So when four quarters in a
+    row aren't available, this is the usual calculation: last full year + this year so far - the same part of
+    last year. A metric without the filings for that is left out, never estimated. Balance-sheet metrics
+    (cash, debt) are amounts on a day, not over a year, so they are left out too."""
+    year = timedelta(days=365)
+    result: dict[str, dict] = {}
+    for name, all_periods in history.items():
+        periods = [p for p in all_periods if _span_days(p) is not None]
+        if not periods:
+            continue
+        latest = periods[-1]
+        end = date.fromisoformat(latest["period_end"])
+        total = _total_between(periods, end - year, end)
+        if total is None:
+            full_years = [p for p in periods if abs((_span_days(p) or 0) - 364) <= _YEAR_TOLERANCE_DAYS]
+            if not full_years:
+                continue
+            full_year = full_years[-1]
+            year_end = date.fromisoformat(full_year["period_end"])
+            before_year = date.fromisoformat(full_year["start"]) - timedelta(days=1)
+            so_far = _total_between(periods, year_end, end)
+            same_part_last_year = _total_between(periods, before_year, end - year)
+            if end - year_end > year or so_far is None or same_part_last_year is None:
+                continue
+            total = full_year["value"] + so_far - same_part_last_year
+        result[name] = {**latest, "value": total, "start": (end - year + timedelta(days=1)).isoformat()}
     return result
 
 

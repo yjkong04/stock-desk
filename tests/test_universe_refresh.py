@@ -119,11 +119,11 @@ class FakeEdgar:
         self.fundamentals_by_ticker = fundamentals_by_ticker
         self.missing = missing
 
-    def fundamentals(self, ticker):
+    def history(self, ticker):
         if ticker in self.missing:
             from desk.fetch.edgar import EdgarError
             raise EdgarError(f"{ticker} not found in the SEC ticker list.")
-        return self.fundamentals_by_ticker.get(ticker, {})
+        return {name: [fact] for name, fact in self.fundamentals_by_ticker.get(ticker, {}).items()}
 
 
 def _fundamentals_row(revenue=1000.0, net_income=100.0):
@@ -207,6 +207,30 @@ def test_fundamentals_refresh_records_sec_coverage_gap_without_aborting(tmp_path
     assert statuses == {"AAA": "ok", "BBB": "failed"}
     wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
     assert "net_margin" not in wide["BBB"]
+
+
+def test_fundamentals_refresh_uses_a_full_year_and_drops_ratios_it_cannot_compute(tmp_path, monkeypatch):
+    csv_path = tmp_path / "candidates.csv"
+    _write_candidates_csv(csv_path)
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    db_path = tmp_path / "desk.db"
+    conn = db.connect(db_path)
+    db.upsert_universe_candidates(conn, universe_refresh.load_candidates(csv_path), NOW)
+    db.upsert_universe_metrics(conn, [
+        {"ticker": "BBB", "metric_key": "price_to_sales", "value": 12.0, "category": "valuation",
+         "as_of": None, "source": "edgar", "retrieved_at": clock.iso(NOW)}])  # an old value from one quarter
+    full_year = {"revenue": {"value": 4000.0, "start": "2025-10-01", "period_end": "2026-09-30"}}
+    one_quarter = {"revenue": {"value": 1000.0, "start": "2026-07-01", "period_end": "2026-09-30"}}
+    deps = universe_refresh.Deps(
+        edgar=FakeEdgar({"AAA": full_year, "BBB": one_quarter}),
+        company_overview=lambda t: {"market_cap": 8000.0},
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+    )
+    universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=tmp_path / "f.lock", deps=deps)
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert wide["AAA"]["price_to_sales"] == 2.0
+    assert "price_to_sales" not in wide["BBB"]
 
 
 def test_fundamentals_refresh_respects_lock(tmp_path, monkeypatch):
