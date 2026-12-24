@@ -85,15 +85,18 @@ def test_css_only_loads_fonts_that_are_bundled():
     assert (fonts / theme.FONT_FILE).is_file() and (fonts / "archivo-OFL.txt").is_file()
 
 
-def test_leaderboard_bars_share_a_zero_line():
-    rows = [{"name": "Passes on every AI call", "points": 40, "accuracy": .5}, {"name": "You", "points": -60, "accuracy": .4},
-            {"name": "Backs every AI call", "points": -40, "accuracy": .5}]
-    out = scorecard_page.leaderboard_html(rows)
-    assert "min(60.0%" in out and "width:40.0%" in out   # the winner starts at zero, 60% across
-    assert "min(0.0%" in out and "width:60.0%" in out    # you end at zero
-    assert scorecard_page.headline(rows) == "You're 20 points behind the AI"
-    level = [{"name": n, "points": 0, "accuracy": .5} for n in ("You", "Backs every AI call")]
-    assert "level" in scorecard_page.headline(level) and "width:0.0%" in scorecard_page.leaderboard_html(level)
+def test_leaderboard_ranks_each_column_on_its_own_and_marks_you():
+    rows = [{"name": "You", "points": 0, "accuracy": .6}, {"name": "Coin flip, on average", "points": 0, "accuracy": .5},
+            {"name": "Backs every AI call", "points": 40, "accuracy": .4}]
+    by_points = scorecard_page.ranking_html(rows, "points", c.fmt_points)
+    assert by_points.index("Backs every") < by_points.index("sd-place-you") < by_points.index("Coin flip")
+    by_rate = scorecard_page.ranking_html(rows, "accuracy", "{:.0%}".format)
+    assert by_rate.index("sd-place-you") < by_rate.index("Backs every")
+
+
+def test_a_group_without_results_shows_no_rate():
+    assert "%" not in scorecard_page.option_html("Low confidence", 0, float("nan"), float("nan"))
+    assert "width:25%" in scorecard_page.option_html("High confidence", 4, .25, -.01)
 
 
 def _spark_df():
@@ -147,11 +150,11 @@ def test_glossary_covers_every_metric_key_shown_on_the_dashboard():
 
 def test_typography_rules_beat_streamlit_markdown_defaults():
     css = theme.css()
-    for cls, size in (("sd-hero", "56px"), ("sd-card-title", "28px"), ("sd-label", "14px")):
+    for cls, size in (("sd-hero", "40px"), ("sd-card-title", "18px"), ("sd-label", "13px")):
         rule = css[css.index(f'p.{cls} {{'):].split("}")[0]
         assert size in rule and "!important" in rule
         assert css.count(f'[data-testid="stMarkdownContainer"] p.{cls}') == 1
-    assert '[data-testid="stMarkdownContainer"] .sd-body { font-size: 16px !important' in css
+    assert '[data-testid="stMarkdownContainer"] .sd-body { font-size: 15px !important' in css
 
 
 def test_practice_chart_carries_no_dates_before_the_guess():

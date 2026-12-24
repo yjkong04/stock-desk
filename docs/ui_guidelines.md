@@ -24,20 +24,22 @@ typeface or exact colors.
   Yes. Don't add rewards for trading more, trading bigger, or opening the app daily.
 - Show the AI's measured hit rate, or say there isn't one yet. Never invent odds.
 - Practice rounds use stored real prices and stay separate from the score and the ledger.
-- Green and red mean right/wrong, gain/loss, Yes/No. A stock or portfolio line is a heavy ink line and
-  SPY is a thinner grey one.
+- Green and red mean right/wrong, gain/loss, Yes/No. In charts, see Look below.
 
 ## Look
 
-- **The band.** Every page opens with a full-width yellow band holding the menu and the page's main thing: the
-  call to answer, the practice round, the race, or a title. A page fills it with `render_hero`; without one it
-  gets its title and intro. After a practice guess the band turns green or red.
-- **One thing at a time.** Play stages a single call; the other open ones are tickers above it.
-- **The case beside the buttons.** Thesis, first risk, data warnings and the AI's record stay visible next to
-  Yes and No, never behind a click.
-- **Type.** Archivo, bundled in `static/fonts` with its license, condensed and heavy for headlines. Never load a
-  font from the internet: the dashboard makes no requests just to draw itself.
-- **Sections.** Below the band, a thick rule and a big heading, not boxes. White panels only on the band.
+Modeled on how Kalshi's product is laid out (looked at live on 2026-12-24), without its name, logo or typeface.
+
+- White page, hairline borders, 16px card corners, pill buttons, condensed 30px headings. No color bands, no
+  oversized headlines: Yejin rejected both.
+- **Play is a market page.** Tile and question, a two-line chart with dotted grid and values on the right, then
+  open calls as rows with one bold number and outlined Yes / No pills. The ticket sits beside it and nothing is
+  committed until Lock in pick. The bold number is the stock's gap to SPY and is labeled as that; it is not a chance.
+- **No side is preselected** on the ticket, so the page never leans toward trading.
+- **The Scorecard is a leaderboard page**: a points chart, ranked columns, then groups of calls as rows with a bar
+  and a percentage pill.
+- Charts: green for the subject (stock, portfolio, you), blue for SPY or the rival. Always name both in a legend.
+- Archivo is bundled in `static/fonts` with its license. Never load a font from the internet.
 
 ## Design
 

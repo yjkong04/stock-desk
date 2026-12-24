@@ -38,8 +38,7 @@ def render_holdings(conn, now) -> None:
 class Page:
     title: str
     render: Callable
-    intro: str = ""                 # one line under the title, and beside the link in the More menu
-    hero: Callable | None = None    # fills the coloured band at the top; without one the band shows title and intro
+    intro: str = ""                 # one line under the title, and beside its link in the More menu
 
     @property
     def url(self) -> str:
@@ -47,10 +46,10 @@ class Page:
 
 
 MAIN = [
-    Page("Play", play_page.render, hero=play_page.render_hero),
-    Page("Practice", practice_page.render, hero=practice_page.render_hero),
-    Page("Scorecard", scorecard_page.render, hero=scorecard_page.render_hero),
-    Page("Portfolio", portfolio_page.render, hero=portfolio_page.render_hero),
+    Page("Play", play_page.render),
+    Page("Practice", practice_page.render),
+    Page("Scorecard", scorecard_page.render),
+    Page("Portfolio", portfolio_page.render),
 ]
 MORE = {
     "Study stocks": [
@@ -83,17 +82,14 @@ def nav(current: Page) -> None:
                     for page in pages:
                         st.page_link(LINKS[page.url], label=f"**{page.title}**  \n{page.intro}")
         points = int(game.settled_picks(conn)["points"].sum())
-        show(f'<span class="sd-points">{fmt_points(points)} points</span>')
+        show(f'<span class="sd-chip">Points <b>{fmt_points(points)}</b></span>')
 
 
 def runner(page: Page) -> Callable[[], None]:
     def run() -> None:
-        with st.container(key="band"):
-            nav(page)
-            if page.hero:
-                page.hero(conn, now)
-            else:
-                show(f'<p class="sd-title">{esc(page.title)}</p><p class="sd-lede">{esc(page.intro)}.</p>')
+        nav(page)
+        if page.intro:
+            show(f'<p class="sd-title">{esc(page.title)}</p><p class="sd-muted">{esc(page.intro)}.</p>')
         page.render(conn, now)
     return run
 

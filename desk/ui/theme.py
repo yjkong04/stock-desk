@@ -8,20 +8,20 @@ import streamlit as st
 TOKENS = {
     "bg": "#FFFFFF",
     "surface": "#FFFFFF",
-    "field": "#FFCE2E",      # the band at the top of every page
-    "sunken": "#F2F2EE",
-    "ink": "#15120A",        # also the stock's line in charts, so green and red stay reserved for outcomes
-    "ink_muted": "#59544A",
-    "hairline": "#DFDED7",
-    "gain": "#0A7B4C",       # right picks, gains, "Yes"
-    "gain_tint": "#DDF3E7",
-    "loss": "#CC2D1D",       # wrong picks, losses, "No"
-    "loss_tint": "#FCE6E2",
-    "warn": "#8A5A00",
-    "benchmark": "#8F8A7D",  # SPY, always
+    "sunken": "#F4F6F5",
+    "ink": "#0E1513",
+    "ink_muted": "#5D6764",
+    "hairline": "#E3E8E6",
+    "gain": "#08835A",       # right picks, gains, "Yes"
+    "gain_tint": "#E4F5ED",
+    "loss": "#C8322B",       # wrong picks, losses, "No"
+    "loss_tint": "#FCEBEA",
+    "warn": "#96660A",
+    "benchmark": "#2747D8",  # SPY, or the rival you are compared with; the first line in a chart is `gain` green
+    "quiet": "#8A938F",      # dots and rules that carry no meaning
 }
 # Archivo is bundled in static/fonts (SIL Open Font License), so the dashboard never fetches a font from the internet.
-# One variable file covers the condensed headlines and the normal-width text.
+# One variable file covers the condensed headings and the normal-width text.
 SANS = 'Archivo, "Helvetica Neue", Arial, sans-serif'
 FONT_FILE = "archivo.woff2"
 
@@ -30,196 +30,195 @@ _CSS = Template("""
   font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 html, body, .stApp, .stMarkdown, [data-testid="stMarkdownContainer"], p, li, input, textarea, button, label { font-family: $sans; }
 .stApp { background: $bg; color: $ink; }
-[data-testid="stMain"] { overflow-x: hidden; }
-.block-container, [data-testid="stMainBlockContainer"] { max-width: 1240px; padding: 0 32px 72px; }
+.block-container, [data-testid="stMainBlockContainer"] { max-width: 1240px; padding: 14px 28px 64px; }
 @media (max-width: 640px) {
-  .block-container, [data-testid="stMainBlockContainer"] { padding: 0 16px 48px; }
+  .block-container, [data-testid="stMainBlockContainer"] { padding: 1.25rem 1rem 3rem; }
 }
 #MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
 header[data-testid="stHeader"] { display: none !important; }
 
-h1, h2, h3 { font-family: $sans !important; font-stretch: 75%; font-weight: 800 !important; color: $ink; }
+h1, h2, h3 { font-family: $sans !important; font-stretch: 72%; font-weight: 700 !important; letter-spacing: -0.01em; color: $ink; }
+h1 { font-size: 30px !important; padding: 0 !important; }
 
-/* The band: a full-width field of colour holding the menu and the main thing on the page. The oversized shadow paints
-   the colour out to the screen's top and side edges and clip-path stops it at the band's bottom. After a practice guess the
-   field itself turns green or red. */
-.st-key-band { --field: $field; --on-field: $ink; background: var(--field); color: var(--on-field);
-  box-shadow: 0 0 0 100vmax var(--field); clip-path: inset(-100vmax -100vmax 0); padding: 18px 0 44px; margin-bottom: 20px;
-  transition: background-color .25s, box-shadow .25s; }
-.st-key-band:has(.sd-won) { --field: $gain; --on-field: $surface; }
-.st-key-band:has(.sd-lost) { --field: $loss; --on-field: $surface; }
-@media (prefers-reduced-motion: reduce) { .st-key-band { transition: none; } }
-
-.st-key-nav { gap: 4px 6px; margin-bottom: 26px; }
-.sd-brand { font-stretch: 75%; font-size: 27px; font-weight: 850; letter-spacing: -0.02em; margin-right: 18px;
-  white-space: nowrap; color: var(--on-field); }
-.sd-points { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--on-field); }
-.st-key-nav > :last-child { margin-left: auto; }
-[class*="st-key-nav-"] a, [class*="st-key-nav-"] button { background: transparent !important; border-radius: 999px;
-  padding: 8px 16px !important; min-height: 44px; border: 0 !important; }
-[class*="st-key-nav-"] a *, [class*="st-key-nav-"] button * { color: var(--on-field) !important; font-size: 16px !important;
-  font-weight: 600 !important; }
-[class*="st-key-nav-"] a:hover, [class*="st-key-nav-"] button:hover {
-  background: color-mix(in srgb, var(--on-field) 12%, transparent) !important; }
-[class*="st-key-nav-on-"] a, [class*="st-key-nav-on-"] button { background: var(--on-field) !important; }
-[class*="st-key-nav-on-"] a *, [class*="st-key-nav-on-"] button * { color: var(--field) !important; }
-[data-testid="stPopoverBody"] { border-radius: 18px; border: 0; padding: 20px 14px 14px; min-width: 320px; }
-[data-testid="stPopoverBody"] .sd-label { padding: 0 10px; }
-[data-testid="stPopoverBody"] a { border-radius: 10px; padding: 8px 10px; }
-[data-testid="stPopoverBody"] a:hover { background: $field; }
-[data-testid="stPopoverBody"] a p { font-size: 14px; line-height: 1.35; color: $ink_muted; white-space: normal; }
-[data-testid="stPopoverBody"] a strong { font-size: 17px; font-weight: 700; color: $ink; }
-
-/* On the page, sections are ruled off like a sports page. On the band they become white panels. */
-[class*="st-key-card-"] { border-top: 3px solid $ink; padding: 16px 0 28px; }
-[class*="st-key-card-watch-"], [class*="st-key-card-run-"] { border-top: 1px solid $hairline; padding: 14px 0; }
-[class*="st-key-panel-"] { background: $surface; color: $ink; border-radius: 22px; padding: 22px 24px; }
+[class*="st-key-card-"] { background: $surface; border: 1px solid $hairline; border-radius: 14px;
+  padding: 20px 22px; margin-bottom: 12px; }
 
 /* Streamlit sets `.css-xxx p { font-size: inherit }` inside every markdown container (specificity 0,1,1), which beats a
-   bare `.sd-*` class and shrinks big numbers to body size. Prefix with the container testid (0,2,0+) and use
-   !important on the typography properties so this scale always wins. */
-[data-testid="stMarkdownContainer"] p.sd-question { font-size: clamp(54px, 7.4vw, 104px) !important; font-stretch: 66%;
-  font-weight: 850; line-height: 0.97 !important; letter-spacing: -0.015em; margin: 0 0 6px !important;
-  text-wrap: balance; color: var(--on-field, $ink); }
-[data-testid="stMarkdownContainer"] p.sd-title { font-size: clamp(44px, 5.4vw, 72px) !important; font-stretch: 66%;
-  font-weight: 850; line-height: 0.95 !important; letter-spacing: -0.015em; margin: 0 !important;
-  text-wrap: balance; color: var(--on-field, $ink); }
-[data-testid="stMarkdownContainer"] p.sd-lede { font-size: 18px !important; line-height: 1.45 !important;
-  margin: 8px 0 0 !important; max-width: 62ch; color: var(--on-field, $ink); }
-[data-testid="stMarkdownContainer"] p.sd-label { font-size: 14px !important; font-weight: 600;
+   bare `.sd-*` class and shrinks hero numbers to body size. Prefix with the container testid (0,2,0+) and use
+   !important on the typography properties so the scale in spec 4a always wins. */
+[data-testid="stMarkdownContainer"] p.sd-label { font-family: $sans !important; font-size: 13px !important;
   line-height: 1.4 !important; margin: 0 0 4px !important; color: $ink_muted; }
-[data-testid="stMarkdownContainer"] p.sd-hero { font-size: clamp(40px, 5.6vw, 56px) !important; font-stretch: 70%;
-  font-weight: 800; line-height: 1 !important; margin: 0 !important; color: $ink; font-variant-numeric: tabular-nums; }
-[data-testid="stMarkdownContainer"] p.sd-sub { font-size: 15px !important;
+[data-testid="stMarkdownContainer"] p.sd-hero { font-family: $sans !important; font-stretch: 72%; font-size: 40px !important;
+  font-weight: 700; line-height: 1.1 !important; margin: 0 !important; color: $ink; font-variant-numeric: tabular-nums; }
+[data-testid="stMarkdownContainer"] p.sd-sub { font-family: $sans !important; font-size: 14px !important;
   line-height: 1.4 !important; margin: 6px 0 0 !important; color: $ink_muted; font-variant-numeric: tabular-nums; }
-.st-key-band > [data-testid] p.sd-label, .st-key-band .sd-stats p { color: var(--on-field) !important; }
 .sd-gain, [data-testid="stMarkdownContainer"] p.sd-gain { color: $gain !important; }
 .sd-loss, [data-testid="stMarkdownContainer"] p.sd-loss { color: $loss !important; }
 .sd-warn, [data-testid="stMarkdownContainer"] p.sd-warn { color: $warn !important; }
-[data-testid="stMarkdownContainer"] p.sd-card-title { font-size: 28px !important; font-stretch: 75%;
-  line-height: 1.1 !important; font-weight: 800; margin: 0 0 8px !important; color: $ink; }
-[data-testid="stMarkdownContainer"] .sd-muted { font-size: 15px !important; line-height: 1.45 !important; color: $ink_muted; }
-[data-testid="stMarkdownContainer"] .sd-body { font-size: 16px !important; line-height: 1.5 !important; color: $ink; max-width: 78ch; }
+[data-testid="stMarkdownContainer"] p.sd-card-title { font-family: $sans !important; font-size: 18px !important;
+  line-height: 1.3 !important; font-weight: 600; margin: 0 0 8px !important; color: $ink; }
+[data-testid="stMarkdownContainer"] .sd-muted { font-size: 14px !important; color: $ink_muted; }
+[data-testid="stMarkdownContainer"] .sd-body { font-size: 15px !important; line-height: 1.4 !important; color: $ink; }
 .sd-list { margin: 0 0 12px; padding-left: 18px; }
 .sd-list li { margin: 4px 0; }
-.sd-list a, .sd-body a { color: $ink; text-decoration: underline; text-underline-offset: 3px; }
-[data-testid="stMarkdownContainer"] p.sd-status { font-size: 15px !important; color: $ink; margin: 0 0 8px !important; }
-.sd-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+.sd-list a, .sd-body a { color: $ink; text-decoration: underline; text-decoration-color: $hairline;
+  text-underline-offset: 3px; }
+[data-testid="stMarkdownContainer"] p.sd-status { font-size: 15px !important; color: $ink; margin: 0 0 20px !important; }
+.sd-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
 .sd-dot-gain { background: $gain; }
 .sd-dot-warn { background: $warn; }
 .sd-dot-loss { background: $loss; }
-.sd-dot-muted { background: $benchmark; }
-.sd-pill { display: inline-block; padding: 3px 11px; margin: 0 6px 8px 0; border-radius: 999px;
-  background: $sunken; font-size: 13px; font-weight: 600; color: $ink; }
-.sd-num { font-variant-numeric: tabular-nums; font-weight: 600; }
-.sd-help { cursor: help; border-bottom: 1px dotted $benchmark; }
+.sd-dot-muted { background: $quiet; }
+.sd-pill { display: inline-block; padding: 2px 10px; margin: 0 6px 8px 0; border-radius: 999px;
+  border: 1px solid $hairline; font-size: 12px; color: $ink_muted; }
+.sd-num { font-variant-numeric: tabular-nums; }
+.sd-help { cursor: help; border-bottom: 1px dotted $hairline; }
 .sd-help-icon { font-size: 0.85em; color: $ink_muted; }
 
-.stButton > button, .stFormSubmitButton > button { border-radius: 999px; min-height: 44px; padding: 6px 22px;
-  border: 1.5px solid $ink; background: $surface; color: $ink; box-shadow: none; }
-.stButton > button p, .stFormSubmitButton > button p { font-weight: 600; font-size: 16px; }
-.stButton > button:hover, .stFormSubmitButton > button:hover { background: $field; border-color: $ink; color: $ink; }
+.stButton > button, .stFormSubmitButton > button { border-radius: 999px; padding: 6px 20px; font-weight: 500;
+  border: 1px solid $hairline; background: $surface; color: $ink; box-shadow: none; }
+.stButton > button:hover, .stFormSubmitButton > button:hover { border-color: $ink; color: $ink; }
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {
-  background: $ink !important; color: $surface !important; border-color: $ink !important; }
-[data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover {
-  background: $ink_muted !important; }
-[data-testid="stExpander"] details { border: 0; border-top: 1px solid $hairline; border-radius: 0; }
-[data-testid="stExpander"] summary { padding-left: 0; padding-right: 0; }
-[data-testid="stExpander"] summary p { font-weight: 600; }
+  background: $ink !important; color: #FFFFFF !important; border-color: $ink !important; }
 
 /* Streamlit pulls whatever follows a markdown block up by 1rem to hide the last paragraph's margin. These blocks
    set their own margins, so without this, headings and legends touch the element below. */
-[data-testid="stMarkdownContainer"]:has(> .sd-score, > .sd-stats, > .sd-legend, > .sd-question, > .sd-title, > .sd-lede,
-  > .sd-row, > .sd-clamp, > .sd-hero, > .sd-race, > .sd-brand, > .sd-points) { margin-bottom: 0 !important; }
+[data-testid="stMarkdownContainer"]:has(> .sd-score, > .sd-head, > .sd-title, > .sd-big, > .sd-row-name, > .sd-cols, > .sd-place, > .sd-option, > .sd-snap, > .sd-payout, > .sd-ticket-q, > .sd-brand, > .sd-chip, > .sd-chips, > .sd-market, > .sd-legend, > .sd-question,
+  > .sd-row, > .sd-verdict, > .sd-clamp, > .sd-hero) { margin-bottom: 0 !important; }
 
-/* The game. */
-[class*="st-key-yes-"] button, [class*="st-key-no-"] button { min-height: 92px !important; border: 0 !important;
-  border-radius: 22px !important; color: $surface !important; transition: transform .12s; }
-[class*="st-key-yes-"] button { background: $gain !important; }
-[class*="st-key-no-"] button { background: $loss !important; }
-[class*="st-key-yes-"] button p, [class*="st-key-no-"] button p { font-size: 34px !important; font-stretch: 75%;
-  font-weight: 800 !important; line-height: 1.05; }
-[class*="st-key-yes-"] button:hover, [class*="st-key-no-"] button:hover { transform: translateY(-3px); }
-[class*="st-key-yes-"] button:active, [class*="st-key-no-"] button:active { transform: none; }
-@media (prefers-reduced-motion: reduce) { [class*="st-key-yes-"] button, [class*="st-key-no-"] button { transition: none; transform: none !important; } }
-.st-key-practice-next button { min-height: 72px; border-radius: 22px; background: $surface !important; color: $ink !important;
-  border-color: $surface !important; }
-.st-key-practice-next button p { font-size: 26px; font-stretch: 75%; font-weight: 800; }
-button:focus-visible, a:focus-visible { outline: 3px solid $ink !important; outline-offset: 3px; }
+/* The game: score bar, market cards, Yes/No buttons, result rows. */
+/* Header: brand and main pages on one line, a hairline under it. The open page is ink, the others grey. */
+.st-key-nav { gap: 4px 22px; padding-bottom: 12px; margin-bottom: 14px; position: relative; }
+.st-key-nav::after { content: ""; position: absolute; bottom: 0; left: 50%; width: 100vw; margin-left: -50vw;
+  border-bottom: 1px solid $hairline; }
+.sd-brand { font-size: 27px; font-stretch: 80%; font-weight: 800; letter-spacing: -0.02em; color: $gain; white-space: nowrap; }
+[class*="st-key-nav-"] a, [class*="st-key-nav-"] button { background: transparent !important; border: 0 !important;
+  padding: 0 !important; min-height: 40px; }
+[class*="st-key-nav-"] a *, [class*="st-key-nav-"] button * { font-size: 15px !important; font-weight: 500 !important;
+  color: $ink_muted !important; }
+[class*="st-key-nav-"] a:hover *, [class*="st-key-nav-"] button:hover *, [class*="st-key-nav-on-"] a *,
+[class*="st-key-nav-on-"] button * { color: $ink !important; }
+[class*="st-key-nav-on-"] a *, [class*="st-key-nav-on-"] button * { font-weight: 700 !important; }
+.st-key-nav > :last-child { margin-left: auto; }
+[data-testid="stPopoverBody"] { border-radius: 16px; border: 1px solid $hairline; padding: 16px 12px 10px; min-width: 310px; }
+[data-testid="stPopoverBody"] .sd-label { padding: 0 10px; }
+[data-testid="stPopoverBody"] a { border-radius: 10px; padding: 7px 10px; }
+[data-testid="stPopoverBody"] a:hover { background: $sunken; }
+[data-testid="stPopoverBody"] a p { font-size: 13px; line-height: 1.35; color: $ink_muted; white-space: normal; }
+[data-testid="stPopoverBody"] a strong { font-size: 15px; font-weight: 600; color: $ink; }
+[data-testid="stMarkdownContainer"] p.sd-title { font-stretch: 72%; font-size: 30px !important; font-weight: 700;
+  letter-spacing: -0.01em; line-height: 1.15 !important; margin: 0 !important; color: $ink; }
 
-.st-key-featured-call button { background: transparent; border: 1.5px solid $ink; min-height: 40px; }
-.st-key-featured-call button p { font-weight: 700; color: $ink; }
-.st-key-featured-call button[aria-checked="true"] { background: $ink !important; }
-.st-key-featured-call button[aria-checked="true"] p { color: $field !important; }
+/* A market page: tile and question, chart, digest line, rows of calls, and the ticket beside them. */
+.sd-head { display: flex; gap: 16px; align-items: center; }
+.sd-head .sd-tile { width: 68px; height: 68px; border-radius: 16px; font-size: 21px; background: $ink; }
+[data-testid="stMarkdownContainer"] p.sd-big { font-stretch: 72%; font-size: 24px !important; font-weight: 700;
+  line-height: 1.1 !important; margin: 0 !important; color: $ink; font-variant-numeric: tabular-nums; }
+[class*="st-key-row-"] { border-top: 1px solid $hairline; padding: 11px 0; }
+[class*="st-key-row-"] p { margin: 0 !important; }
+[class*="st-key-row-on-"] .sd-row-name { font-weight: 700; }
+.sd-row-name { font-size: 15px; color: $ink; }
+.sd-row-name small { display: block; font-size: 13px; font-weight: 400; color: $ink_muted; }
+[data-testid="stMarkdownContainer"] p.sd-cols { font-size: 13px !important; color: $ink_muted; }
+.st-key-row-head { padding: 9px 0; }
+[class*="st-key-row-"] button p { font-size: 15px; font-weight: 600; }
+.st-key-play-digest details { border: 0 !important; border-top: 1px solid $hairline !important; border-radius: 0 !important; }
+.st-key-play-digest summary { padding-left: 0; padding-right: 0; }
+.st-key-play-digest summary p { font-size: 15px; }
+[class*="st-key-range-"] button { border: 0 !important; background: transparent !important; padding: 4px 9px !important; min-height: 32px; }
+[class*="st-key-range-"] button p { font-size: 13px; font-weight: 600; color: $quiet; }
+[class*="st-key-range-"] button[aria-checked="true"] p { color: $ink !important; }
+.st-key-ticket { border: 1px solid $hairline; border-radius: 16px; padding: 18px; background: $surface; }
+.st-key-ticket-side [data-testid="stButtonGroup"] > div { gap: 8px; }
+.st-key-ticket .sd-row { padding: 8px 0; font-size: 13.5px; gap: 10px; }
+.st-key-ticket .sd-row > :first-child { white-space: nowrap; }
+.st-key-ticket-side button { flex: 1; min-height: 38px; border-color: $hairline; }
+.st-key-ticket-side button p { font-weight: 600; }
+.st-key-ticket-side button[aria-checked="true"] p { color: $surface !important; }
+.st-key-ticket:has(.sd-side-yes) .st-key-ticket-side button[aria-checked="true"] { background: $gain !important; border-color: $gain !important; }
+.st-key-ticket:has(.sd-side-no) .st-key-ticket-side button[aria-checked="true"] { background: $loss !important; border-color: $loss !important; }
+[class*="st-key-lock-"] button { background: $gain !important; border-color: $gain !important; min-height: 46px; }
+.sd-ticket-q { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+.sd-ticket-q .sd-tile { min-width: 34px; height: 30px; font-size: 13px; border-radius: 8px; }
+.sd-payout { display: flex; justify-content: space-between; align-items: flex-end; font-size: 13px; color: $ink_muted; }
+.sd-payout b { font-size: 30px; font-stretch: 72%; font-weight: 700; line-height: 1; color: $gain; }
+.sd-payout b.sd-total { color: $ink; }
 
-[data-variant="segmented_control"] { min-height: 40px; }
-[data-variant="segmented_control"][aria-checked="true"] { background: $ink !important; border-color: $ink !important; }
-[data-variant="segmented_control"][aria-checked="true"] p { color: $surface !important; font-weight: 600; }
-
-[role="dialog"] { border-radius: 24px !important; }
-[role="dialog"] [data-testid="stMarkdownContainer"] p.sd-question { font-size: 52px !important; }
-
-.sd-stats, .sd-score { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 28px; }
-.sd-stats { margin-top: 26px; }
-.sd-chips { font-size: 17px; font-variant-numeric: tabular-nums; color: var(--on-field, $ink); display: flex; gap: 6px 22px; flex-wrap: wrap; }
-.sd-ladder { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 4px 0 30px; }
-.sd-rung { font-size: 15px; font-weight: 600; color: $ink_muted; }
-.sd-rung small { display: block; font-weight: 400; font-size: 13px; }
-.sd-rung-on { color: $ink; font-weight: 800; }
-.sd-track { height: 16px; background: $sunken; overflow: hidden; margin-bottom: 8px; }
-.sd-rung:first-child .sd-track { border-radius: 999px 0 0 999px; }
-.sd-rung:last-child .sd-track { border-radius: 0 999px 999px 0; }
-.sd-fill { height: 100%; background: $field; }
-.sd-form { display: flex; gap: 4px; margin-top: 10px; }
-.sd-pip { width: 14px; height: 14px; border-radius: 50%; }
-.sd-pip-gain { background: $gain; }
-.sd-pip-loss { box-shadow: inset 0 0 0 3px $loss; }
-.sd-legend { display: flex; gap: 20px; flex-wrap: wrap; font-size: 16px; color: $ink_muted; font-variant-numeric: tabular-nums; }
+/* Leaderboard columns, and option rows with a bar as long as the number they show. */
+.sd-place { display: flex; align-items: center; gap: 12px; padding: 10px 0; font-size: 15px; color: $ink; }
+.sd-place > :first-child { width: 14px; color: $ink_muted; font-size: 13px; }
+.sd-place > :last-child { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sd-face { flex: none; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; color: $ink; background: $sunken; }
+.sd-place-you { font-weight: 700; }
+.sd-place-you .sd-face { background: $gain; color: $surface; }
+.sd-option { display: flex; align-items: center; gap: 14px; padding: 8px 0; font-size: 15px; color: $ink; }
+.sd-option > :first-child { flex: 1; min-width: 0; }
+.sd-option small { font-size: 13px; color: $ink_muted; font-variant-numeric: tabular-nums; }
+.sd-bar { height: 2px; margin-top: 5px; background: $gain; border-radius: 2px; }
+.sd-chance { min-width: 66px; text-align: center; padding: 5px 0; border: 1px solid $hairline; border-radius: 999px;
+  font-weight: 600; font-variant-numeric: tabular-nums; }
+.sd-snap { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 12px; font-size: 13px; color: $ink_muted; }
+.sd-snap b { display: block; font-size: 16px; font-weight: 600; color: $ink; font-variant-numeric: tabular-nums; }
+.sd-snap small { font-size: 12.5px; }
+.sd-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.sd-chip { background: $sunken; border-radius: 999px; padding: 6px 14px; font-size: 14px; color: $ink_muted;
+  font-variant-numeric: tabular-nums; }
+.sd-chip b { color: $ink; font-weight: 600; }
+.sd-score { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 24px; }
+.sd-score .sd-hero { white-space: nowrap; }
+@media (max-width: 760px) {
+  .sd-score { grid-template-columns: 1fr 1fr; }
+  [data-testid="stMarkdownContainer"] .sd-score p.sd-hero { font-size: 28px !important; }
+}
+.sd-track { height: 8px; border-radius: 999px; background: $sunken; overflow: hidden; margin-top: 10px; }
+.sd-fill { height: 100%; border-radius: 999px; background: $gain; }
+.sd-market { display: flex; gap: 12px; align-items: center; min-height: 52px; }
+.sd-tile { flex: none; min-width: 48px; height: 48px; padding: 0 8px; border-radius: 10px; background: $ink; color: $surface;
+  display: flex; align-items: center; justify-content: center; font-family: $sans; font-stretch: 72%; font-weight: 700; font-size: 16px; }
+[data-testid="stMarkdownContainer"] p.sd-eyebrow { font-size: 12px !important; font-weight: 600; color: $ink_muted;
+  margin: 0 !important; }
+[data-testid="stMarkdownContainer"] p.sd-question { font-family: $sans !important; font-stretch: 72%; font-size: 24px !important;
+  font-weight: 700; line-height: 1.15 !important; margin: 0 !important; color: $ink; }
+.sd-legend { display: flex; gap: 18px; font-size: 13px; color: $ink_muted; font-variant-numeric: tabular-nums; }
 .sd-legend b { color: $ink; }
-.sd-key { display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
-.sd-key-stock { background: $ink; }
+.sd-key { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.sd-key-stock { background: $gain; }
 .sd-key-spy { background: $benchmark; }
-[data-testid="stMarkdownContainer"] p.sd-clamp { font-size: 16px !important; line-height: 1.45 !important; color: $ink;
-  margin: 0 !important; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.sd-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0;
-  border-top: 1px solid $hairline; font-size: 16px; color: $ink; font-variant-numeric: tabular-nums; }
+[data-testid="stMarkdownContainer"] p.sd-clamp { font-size: 14px !important; line-height: 1.45 !important; color: $ink;
+  margin: 0 !important; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sd-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 11px 0;
+  border-top: 1px solid $hairline; font-size: 14px; color: $ink; font-variant-numeric: tabular-nums; }
 .sd-row:first-child { border-top: 0; }
-.sd-row small { display: block; font-size: 14px; color: $ink_muted; }
+.sd-row small { display: block; font-size: 12.5px; color: $ink_muted; }
 .sd-row .sd-end { text-align: right; flex: none; }
-.sd-tag { display: inline-block; border-radius: 999px; padding: 3px 12px; font-size: 14px; font-weight: 700; }
+.sd-row-you { font-weight: 700; }
+.sd-tag { display: inline-block; border-radius: 6px; padding: 2px 8px; font-size: 12.5px; font-weight: 600; }
 .sd-tag-gain { background: $gain_tint; color: $gain; }
 .sd-tag-loss { background: $loss_tint; color: $loss; }
 .sd-tag-muted { background: $sunken; color: $ink_muted; }
+.sd-verdict { border-radius: 12px; padding: 14px 18px; }
+.sd-verdict-gain { background: $gain_tint; }
+.sd-verdict-loss { background: $loss_tint; }
 
-/* The leaderboard race: bars grow right of the zero line for points won and left of it for points lost. */
-.sd-race { display: grid; gap: 10px; margin-top: 26px; }
-.sd-lane { display: grid; grid-template-columns: minmax(0, 230px) minmax(0, 1fr) 130px; gap: 18px; align-items: center;
-  font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.sd-lane small { display: block; font-size: 14px; font-weight: 400; }
-.sd-lane-end { font-size: 34px; font-stretch: 75%; font-weight: 800; text-align: right; line-height: 1; }
-.sd-lane-road { position: relative; height: 46px; }
-.sd-lane-bar { position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 6px; background: $surface; }
-.sd-lane-you .sd-lane-bar { background: $ink; }
-.sd-lane-you { font-weight: 850; }
+[class*="st-key-yes-"] button { background: $surface; color: $gain; border-color: $hairline; font-weight: 600; border-radius: 999px; }
+[class*="st-key-yes-"] button:hover, [class*="st-key-yes-"] button:focus-visible { background: $gain; color: $surface;
+  border-color: $gain; }
+[class*="st-key-no-"] button { background: $surface; color: $loss; border-color: $hairline; font-weight: 600; border-radius: 999px; }
+[class*="st-key-no-"] button:hover, [class*="st-key-no-"] button:focus-visible { background: $loss; color: $surface;
+  border-color: $loss; }
+button:focus-visible { outline: 2px solid $benchmark !important; outline-offset: 2px; }
+
 @media (max-width: 640px) {
+  .st-key-nav { gap: 0 14px; }
   .st-key-nav > :first-child { flex: 1 1 100% !important; }
   .st-key-nav > :last-child { display: none; }
-  .st-key-nav { gap: 0; margin-bottom: 18px; }
-  [class*="st-key-nav-"] a, [class*="st-key-nav-"] button { padding: 8px 7px !important; }
-  [class*="st-key-nav-"] a *, [class*="st-key-nav-"] button * { font-size: 15px !important; }
-  .sd-lane { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-  .sd-lane-road { grid-column: 1 / -1; grid-row: 2; height: 22px; }
-  .sd-lane-end { font-size: 26px; }
-  .sd-ladder { grid-template-columns: 1fr; }
-  .sd-rung { display: none; }
-  .sd-rung-on { display: block; }
-  .sd-rung .sd-track { border-radius: 999px !important; }
-  .sd-score { grid-template-columns: 1fr 1fr; gap: 20px; }
-  [class*="st-key-panel-"] { padding: 18px 16px; }
-  [class*="st-key-yes-"] button, [class*="st-key-no-"] button { min-height: 72px !important; }
+  [class*="st-key-row-"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: 8px 12px; }
+  [class*="st-key-row-"] [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 42% !important; }
+  .sd-head .sd-tile { width: 54px; height: 54px; font-size: 17px; border-radius: 12px; }
 }
 
-[data-testid="stDataFrame"] { border: 0; }
+[data-testid="stDataFrame"] { border: 1px solid $hairline; border-radius: 12px; }
 """)
 
 

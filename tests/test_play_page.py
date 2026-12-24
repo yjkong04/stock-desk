@@ -98,20 +98,18 @@ def test_an_overdue_result_says_it_is_waiting_for_prices(conn):
     assert "Next result Nov 10" in play_page.in_play_html(pick, date(2026, 11, 5))
 
 
-def test_one_call_on_stage_with_the_others_a_click_away(conn):
+def _lock_keys(at) -> list[str]:
+    return [b.key for b in at.button if (b.key or "").startswith("lock-")]
+
+
+def test_yes_beside_a_call_opens_it_on_the_ticket(conn):
     first, second = make_proposal(conn, ticker="AAA"), make_proposal(conn, ticker="BBB")
     at = open_app()
-    assert any("Will BBB beat SPY?" in m.value for m in at.markdown)
-    at.button_group(key="featured-call").set_value(first).run()
-    assert not at.exception
-    assert any("Will AAA beat SPY?" in m.value for m in at.markdown)
+    assert not _lock_keys(at)  # nothing to lock before choosing a side
     _click(at, f"yes-{first}")
+    assert _lock_keys(at) == [f"lock-{first}"]
+    assert _status(conn, first)[0] == "pending"
     _click(at, f"lock-{first}")
-    assert _status(conn, first)[0] == "approved"
-    assert any(b.key == f"yes-{second}" for b in at.button)  # the next call takes its place
-
-
-def test_ladder_fills_up_to_the_total():
-    assert play_page.ladder_html(-140).count("width:0%") == 5 and "190 points to go" in play_page.ladder_html(-140)
-    assert "width:50%" in play_page.ladder_html(100) and "50 points to go" in play_page.ladder_html(100)
-    assert play_page.ladder_html(600).count("width:100%") == 5
+    assert _status(conn, first)[0] == "approved" and _status(conn, second)[0] == "pending"
+    # The next call opens without a side, so a second click can't lock it by accident.
+    assert not _lock_keys(at)

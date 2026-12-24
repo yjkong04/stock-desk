@@ -28,9 +28,12 @@ who was right. The redesign puts that loop first.
 - **Only the open page runs.** Before, every click ran all ten pages, including Research's live lookups.
 - **Four pages on top, six under More.** Ten equal tabs hid the game among tools used once a week. The first
   version kept them; Yejin asked for fewer. `st.navigation(position="hidden")` handles the pages and
-  `st.page_link` draws the menu, because Streamlit's own top menu can't sit inside the band.
+  `st.page_link` draws the menu, because Streamlit's own top menu can't be laid out beside the points.
 - **One database connection per browser session.** All windows used to share one, and with several open at once
   that gave a wrong points total and an SQLite error. `st.cache_resource(scope="session")` fixes it.
+- **Kalshi's layout, not a new look.** A version with yellow bands and huge headlines was built and rejected by
+  Yejin on 2026-12-24 for losing the Kalshi inspiration. Play and the Scorecard now follow Kalshi's market and
+  leaderboard pages; the other pages keep the first version's cards until Yejin approves the direction.
 - **Still Streamlit.** Layout, type, color and the menu are free to change. What it holds back is motion and
   instant response: every click goes to Python and redraws, so there is no swiping a card away or counting a score up.
   That would take a separate web front end (for example React) over a small local API, with `desk/` unchanged.
