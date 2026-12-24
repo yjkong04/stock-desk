@@ -20,9 +20,9 @@ from desk.rules import apply_rules
 
 @dataclass
 class Deps:
+    gather: Callable       # (ticker, day, filings_since, news_since, recent_closes) -> TickerData
+    fetch_macro: Callable  # () -> (rows, failed)
     fetch_prices: Callable = prices.fetch_prices
-    gather: Callable | None = None       # (ticker, day, filings_since, news_since, recent_closes) -> TickerData
-    fetch_macro: Callable | None = None  # () -> (rows, failed)
     analyze: Callable = analyst.analyze_ticker
     digest: Callable = analyst.write_digest
     notify: Callable = field(default=notify_mod.notify)

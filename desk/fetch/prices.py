@@ -7,10 +7,12 @@ from __future__ import annotations
 import io
 import logging
 from datetime import date, timedelta
-from typing import Protocol
+from typing import Protocol, cast
 
 import pandas as pd
 import requests
+
+from desk.fetch.http import HttpGetter
 
 STOOQ_URL = "https://stooq.com/q/d/l/"
 
@@ -43,7 +45,8 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
             if t not in df.columns.get_level_values(0):
                 failed.append(t)
                 continue
-            sub = df[t]
+            # With two-level columns, df[ticker] is that ticker's whole table, not a single column.
+            sub = cast(pd.DataFrame, df[t])
         else:
             sub = df
         sub = sub.dropna(subset=["Open", "Close"])
@@ -51,9 +54,9 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
             failed.append(t)
             continue
         has_adj = "Adj Close" in sub.columns
-        for idx, r in sub.iterrows():
+        for day, (_, r) in zip(pd.to_datetime(sub.index), sub.iterrows()):
             adj = r["Adj Close"] if has_adj else None
-            rows.append({"ticker": t, "date": pd.Timestamp(idx).date().isoformat(),
+            rows.append({"ticker": t, "date": day.date().isoformat(),
                          "open": float(r["Open"]), "close": float(r["Close"]),
                          "adj_close": float(adj) if pd.notna(adj) else None, "source": source})
     return rows, failed
@@ -64,6 +67,9 @@ def fetch_yfinance(tickers: list[str], start: date, end: date) -> tuple[list[dic
 
     df = yf.download(tickers, start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(),
                      auto_adjust=False, progress=False, group_by="ticker", threads=False)
+    if df is None:
+        # fetch_prices catches this and falls back to Stooq, as it does for any other yfinance failure.
+        raise RuntimeError("yfinance returned no data")
     return frame_to_rows(df, tickers, "yfinance")
 
 
@@ -75,7 +81,7 @@ def fetch_yfinance_single(ticker: str, start: date, end: date) -> list[dict]:
     return [] if ticker in failed else rows
 
 
-def fetch_stooq(ticker: str, start: date, end: date, session=requests) -> list[dict]:
+def fetch_stooq(ticker: str, start: date, end: date, session: HttpGetter = requests) -> list[dict]:
     # Already matches PriceProvider's (ticker, start, end) -> list[dict] shape. Can still raise
     # on an HTTP error (callers like fetch_prices already wrap it in try/except for that).
     resp = session.get(STOOQ_URL, params={"s": f"{ticker.lower()}.us", "i": "d",
