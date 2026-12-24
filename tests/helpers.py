@@ -47,6 +47,10 @@ class FakeResponse:
     def __init__(self, text: str = "", json_data=None, status: int = 200):
         self.text, self._json, self.status_code = text, json_data, status
 
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
+
     def json(self):
         return self._json
 

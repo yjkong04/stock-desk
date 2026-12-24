@@ -93,6 +93,9 @@ Rules:
 - If missing_data is not empty, say so in the summary and lower your confidence.
 - quant_signals and signal_alerts (if present) are computed from price history, not fetched text: they can
   inform your view but are never citable evidence (evidence needs a URL that was actually fetched).
+- insider_filings: open_market_buy and open_market_sell are the insider's own trades. grant, option_exercise
+  and tax_withholding are routine pay events, not a view on the stock; never count them as buying or selling.
+  amounts_parsed false means the amounts are unknown, not zero. Cite the filing's url.
 - summary: 2-3 plain-English sentences on what changed since previous_summaries.
 $sources_rule
 Return only JSON that matches the provided schema.

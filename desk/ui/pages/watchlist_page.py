@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from typing import TypeGuard
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
 
 from desk import clock, config, db, snapshot
+from desk.fetch import form4
 from desk.fetch.edgar import Edgar, EdgarError
 from desk.ui import charts
 from desk.ui.components import card, esc, esc_block, fmt_big_money, fmt_money, fmt_pct, link, show
@@ -35,6 +37,59 @@ def fundamentals_rows(fundamentals: dict) -> list[tuple[str, str, str]]:
             continue
         rows.append((label, fmt_big_money(value), f"{form}, period ending {period}"))
     return rows
+
+
+def _is_number(x) -> TypeGuard[int | float]:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _fmt_shares(x: float) -> str:
+    return f"{x:,.4f}".rstrip("0").rstrip(".")
+
+
+def _trade_text(t: dict, who: str) -> str:
+    category, meaning = t.get("category"), t.get("code_meaning")
+    if category == form4.OPEN_MARKET_BUY:
+        what = "bought"
+    elif category == form4.OPEN_MARKET_SELL:
+        what = "sold"
+    else:
+        what = f"{meaning or 'other transaction'}: {t.get('direction') or 'moved'}"
+    shares, price, value, held = (t.get(k) for k in ("shares", "price", "value", "shares_held_after"))
+    text = f"{t.get('date') or 'Date not given'} · {who} · {what} "
+    text += _fmt_shares(shares) if _is_number(shares) else "an unstated number"
+    text += f" of {t.get('security') or 'shares'}"
+    text += f" at {fmt_money(price)}" if _is_number(price) else ", price not given"
+    if _is_number(value):
+        text += f" ({fmt_money(value, cents=False)} total)"
+    if _is_number(held):
+        kind = f" {t['ownership']}ly" if t.get("ownership") in ("direct", "indirect") else ""
+        text += f" · {_fmt_shares(held)} held{kind} after"
+    return text
+
+
+def insider_sections(filings) -> list[tuple[str, list[tuple[str, str, str]]]]:
+    """Groups parsed Form 4 transactions into (heading, [(text, url, link text)]) sections, leaving out empty
+    ones. Snapshots saved before amounts were parsed, and unreadable filings, keep just their date and link."""
+    market, routine, plain = [], [], []
+    for f in filings if isinstance(filings, list) else []:
+        if not (isinstance(f, dict) and isinstance(f.get("url"), str) and isinstance(f.get("filed"), str)):
+            continue
+        source = (f["url"], "Form 4 filed " + f["filed"])
+        trades, insiders = f.get("transactions"), f.get("insiders")
+        trades = [t for t in trades if isinstance(t, dict)] if isinstance(trades, list) else []
+        if not trades:
+            plain.append(("No transactions reported" if f.get("amounts_parsed") is True else "", *source))
+            continue
+        who = "; ".join(f"{i.get('name')} ({i['role']})" if i.get("role") else str(i.get("name"))
+                        for i in (insiders if isinstance(insiders, list) else []) if isinstance(i, dict))
+        for t in trades:
+            is_market = t.get("category") in (form4.OPEN_MARKET_BUY, form4.OPEN_MARKET_SELL)
+            (market if is_market else routine).append((_trade_text(t, who or "Name not given"), *source))
+    sections = [("Insider buys and sells (open market or private)", market),
+                ("Insider grants, option exercises, tax withholding and other", routine),
+                ("Insider filings without amounts (Form 4)", plain)]
+    return [(heading, rows) for heading, rows in sections if rows]
 
 
 def thirty_day_change(closes: list[dict]) -> float | None:
@@ -121,12 +176,10 @@ def _detail(conn, ticker: str, today) -> None:
             show('<p class="sd-label">Fundamentals (from SEC filings)</p>')
             show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {esc(label)} '
                          f'<span class="sd-muted">· {esc(asof)}</span></p>' for label, v, asof in rows))
-        insider = data.get("insider_filings") or []
-        insider = [f for f in insider if isinstance(f, dict) and isinstance(f.get("url"), str)
-                   and isinstance(f.get("filed"), str)] if isinstance(insider, list) else []
-        if insider:
-            show('<p class="sd-label">Insider filings (Form 4)</p><ul class="sd-list">' +
-                 "".join(f"<li>{link(f['url'], 'Form 4 filed ' + f['filed'])}</li>" for f in insider) + "</ul>")
+        for heading, rows in insider_sections(data.get("insider_filings")):
+            show(f'<p class="sd-label">{esc(heading)}</p><ul class="sd-list">' +
+                 "".join(f"<li>{esc_block(text) + ' · ' if text else ''}{link(url, label)}</li>"
+                         for text, url, label in rows) + "</ul>")
         history = conn.execute("SELECT as_of_date, summary_json FROM summaries WHERE ticker=? "
                                "ORDER BY as_of_date DESC, id DESC LIMIT 10", (ticker,)).fetchall()
         if history:
