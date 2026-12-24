@@ -405,6 +405,11 @@ def upsert_universe_metrics(conn, rows: list[dict]) -> None:
     conn.commit()
 
 
+def delete_universe_metrics(conn, tickers: list[str], source: str) -> None:
+    """Doesn't commit: the caller stores the replacements in the same transaction."""
+    conn.executemany("DELETE FROM universe_metrics WHERE ticker=? AND source=?", [(t, source) for t in tickers])
+
+
 def universe_metrics_wide(conn) -> list[dict]:
     """One dict per candidate ticker: {"ticker", "name", <metric_key>: <value>, ...}. A ticker
     with no cached metrics yet still appears (with just ticker/name) via the LEFT JOIN; a metric

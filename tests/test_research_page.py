@@ -113,7 +113,7 @@ def test_extract_metrics_flattens_growth_ratios_and_signals():
     }
     closes = [100.0 + i for i in range(60)]
     bench = [400.0 + i for i in range(60)]
-    out = r.extract_metrics(fundamentals, history, 5_000_000.0, closes, bench)
+    out = r.extract_metrics(fundamentals, fundamentals, history, 5_000_000.0, closes, bench)
 
     # Growth/ratio values pass through as bare numbers (not the {"value": ...} wrapper).
     assert out["revenue_yoy_growth"] == pytest.approx(0.25)
@@ -130,7 +130,7 @@ def test_extract_metrics_flattens_growth_ratios_and_signals():
 def test_extract_metrics_skips_signals_when_too_few_closes():
     fundamentals = {"revenue": _fact(1_000_000.0, "2026-09-30")}
     history: dict = {}
-    out = r.extract_metrics(fundamentals, history, None, [1.0, 2.0], None)
+    out = r.extract_metrics(fundamentals, {}, history, None, [1.0, 2.0], None)
     assert "momentum_21d" not in out
     assert "revenue" not in out  # revenue alone without net_income/market_cap computes nothing
 

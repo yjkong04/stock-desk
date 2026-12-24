@@ -19,7 +19,7 @@ def test_all_ratios_computable_when_all_inputs_present():
         "stockholders_equity": _fact(120),
         "capital_expenditures": _fact(5),
     }
-    result = valuation.compute_ratios(fundamentals, market_cap=1000)
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
 
     assert result["price_to_sales"]["value"] == 10.0
     assert result["price_to_sales"]["category"] == "valuation"
@@ -38,9 +38,35 @@ def test_all_ratios_computable_when_all_inputs_present():
         assert set(ratio) == {"value", "label", "category", "as_of", "inputs"}
 
 
+def test_price_multiples_use_the_year_not_the_latest_quarter():
+    quarter = {"revenue": _fact(1000), "net_income": _fact(150), "operating_cash_flow": _fact(200),
+               "capital_expenditures": _fact(50)}
+    year = {"revenue": _fact(3700), "net_income": _fact(510), "operating_cash_flow": _fact(740),
+            "capital_expenditures": _fact(182)}
+    result = valuation.compute_ratios(quarter, year, market_cap=12_000)
+    assert result["price_to_sales"]["value"] == pytest.approx(12_000 / 3700, abs=1e-4)
+    assert result["price_to_earnings"]["value"] == pytest.approx(12_000 / 510, abs=1e-4)
+    assert result["price_to_free_cash_flow"]["value"] == pytest.approx(12_000 / 558, abs=1e-4)
+    assert result["operating_cash_flow_margin"]["value"] == 0.2
+    assert result["net_margin"]["value"] == 0.15  # still the latest period
+
+
+def test_price_multiples_left_out_without_a_full_year():
+    result = valuation.compute_ratios({"revenue": _fact(1000), "net_income": _fact(150)}, {}, market_cap=12_000)
+    assert set(result) == {"net_margin"}
+
+
+def test_cash_flow_ratios_need_matching_year_ends():
+    year = {"revenue": _fact(100), "operating_cash_flow": _fact(20),
+            "capital_expenditures": _fact(5, period_end="2026-06-30")}
+    assert "price_to_free_cash_flow" not in valuation.compute_ratios(year, year, market_cap=1000)
+    year["revenue"] = _fact(100, period_end="2026-06-30")
+    assert "operating_cash_flow_margin" not in valuation.compute_ratios(year, year, market_cap=1000)
+
+
 def test_ratio_absent_when_required_fundamentals_key_missing():
     fundamentals = {"net_income": _fact(10)}  # no revenue at all
-    result = valuation.compute_ratios(fundamentals, market_cap=1000)
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
     assert "price_to_sales" not in result
     assert "net_margin" not in result
     assert "operating_cash_flow_margin" not in result
@@ -51,7 +77,7 @@ def test_ratio_absent_when_denominator_zero_no_zero_division():
         "cash": _fact(50),
         "long_term_debt": _fact(0),  # company reports zero long-term debt
     }
-    result = valuation.compute_ratios(fundamentals, market_cap=None)
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=None)
     assert "cash_to_debt" not in result
 
 
@@ -60,18 +86,18 @@ def test_market_cap_none_skips_price_to_sales_but_not_others():
         "revenue": _fact(100),
         "net_income": _fact(10),
     }
-    result = valuation.compute_ratios(fundamentals, market_cap=None)
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=None)
     assert "price_to_sales" not in result
     assert result["net_margin"]["value"] == 0.1
 
 
 def test_empty_fundamentals_returns_empty_dict():
-    assert valuation.compute_ratios({}, market_cap=1000) == {}
+    assert valuation.compute_ratios({}, {}, market_cap=1000) == {}
 
 
 def test_negative_net_income_is_a_valid_result():
     fundamentals = {"revenue": _fact(100), "net_income": _fact(-30)}
-    result = valuation.compute_ratios(fundamentals, market_cap=None)
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=None)
     assert result["net_margin"]["value"] == -0.3
 
 
@@ -87,27 +113,27 @@ def test_missing_ratio_reasons_covers_remaining_claude_md_valuation_gaps():
 
 def test_price_to_earnings_skipped_when_net_income_not_positive():
     fundamentals = {"net_income": _fact(0)}
-    assert "price_to_earnings" not in valuation.compute_ratios(fundamentals, market_cap=1000)
+    assert "price_to_earnings" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
     fundamentals = {"net_income": _fact(-10)}
-    assert "price_to_earnings" not in valuation.compute_ratios(fundamentals, market_cap=1000)
+    assert "price_to_earnings" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
 
 
 def test_price_to_book_skipped_when_stockholders_equity_missing_or_non_positive():
-    assert "price_to_book" not in valuation.compute_ratios({}, market_cap=1000)
+    assert "price_to_book" not in valuation.compute_ratios({}, {}, market_cap=1000)
     fundamentals = {"stockholders_equity": _fact(0)}
-    assert "price_to_book" not in valuation.compute_ratios(fundamentals, market_cap=1000)
+    assert "price_to_book" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
 
 
 def test_price_to_free_cash_flow_skipped_when_free_cash_flow_not_positive():
     # capex exceeds operating cash flow -- free cash flow is negative, ratio shouldn't appear
     fundamentals = {"operating_cash_flow": _fact(5), "capital_expenditures": _fact(10)}
-    assert "price_to_free_cash_flow" not in valuation.compute_ratios(fundamentals, market_cap=1000)
+    assert "price_to_free_cash_flow" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
 
 
 def test_new_valuation_ratios_skipped_when_market_cap_missing():
     fundamentals = {"net_income": _fact(10), "stockholders_equity": _fact(50),
                     "operating_cash_flow": _fact(15), "capital_expenditures": _fact(5)}
-    result = valuation.compute_ratios(fundamentals, market_cap=None)
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=None)
     assert "price_to_earnings" not in result
     assert "price_to_book" not in result
     assert "price_to_free_cash_flow" not in result
