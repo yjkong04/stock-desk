@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from desk import clock, config, db
 from desk import market_calendar as mc
-from desk.ui.components import card, esc_block, fmt_date, fmt_pct, fmt_time, show, status_dot
+from desk.ui.components import card, esc_block, fmt_date, fmt_money, fmt_pct, fmt_time, show, status_dot, tone
 
 TZ = ZoneInfo(config.MARKET_TZ)
 
@@ -41,16 +41,26 @@ def render_status(conn, now: datetime) -> None:
     show(status_dot(*status_line(run, failed_n, mc.last_completed_session(now), now)))
 
 
-def market_chips(conn, today: date) -> list[str]:
-    """SPY's last session and the 10-year yield, for the header. Missing data is left out, not zeroed."""
-    chips = []
+def snapshot_html(conn, today: date) -> str:
+    """SPY's last session and the 10-year yield. Missing data is left out, not zeroed."""
+    cells = []
     spy = db.recent_closes(conn, config.BENCHMARK, today, 2)
     if len(spy) == 2:
-        chips.append(f"SPY <b>{fmt_pct(spy[1]['close'] / spy[0]['close'] - 1)}</b> last session")
+        change = spy[1]["close"] / spy[0]["close"] - 1
+        cells.append(f'<span>SPY, last session<b>{fmt_money(spy[1]["close"])}</b>'
+                     f'<small class="sd-{tone(change)}">{fmt_pct(change)}</small></span>')
     ten = db.latest_macro(conn).get("DGS10")
     if ten:
-        chips.append(f"10-year Treasury <b>{ten['value']:.2f}%</b>")
-    return chips
+        was = "" if ten["previous"] is None else f'<small>{ten["previous"]:.2f}% the day before</small>'
+        cells.append(f'<span>10-year Treasury<b>{ten["value"]:.2f}%</b>{was}</span>')
+    return f'<div class="sd-snap">{"".join(cells)}</div>' if cells else ""
+
+
+def render_snapshot(conn, now: datetime) -> None:
+    with card("brief-snapshot"):
+        show('<p class="sd-card-title">Market snapshot</p>')
+        show(snapshot_html(conn, now.astimezone(TZ).date()) or '<p class="sd-muted">No prices yet.</p>')
+        render_status(conn, now)
 
 
 def render_digest(conn) -> None:
