@@ -1,10 +1,13 @@
+import re
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import pandas as pd
 
 from desk import scoring, valuation
 from desk.ui import charts, components as c, theme
 from desk.ui.glossary import GLOSSARY
+from desk.ui.pages import scorecard_page
 from desk.ui.pages.watchlist_page import LABELS
 
 MINUS = "−"
@@ -74,10 +77,26 @@ def test_filter_range_and_charts_build():
     assert charts.sparkline(pd.DataFrame({"date": ["2026-01-01", "2026-01-02"], "close": [1, 2]}), up=True).to_dict()
 
 
-def test_css_has_no_font_face_rules_for_unbundled_fonts():
+def test_css_only_loads_fonts_that_are_bundled():
     css = theme.css()
-    assert "@font-face" not in css and "app/static/fonts" not in css
-    assert theme.DISPLAY in css and theme.SANS in css
+    urls = re.findall(r'url\("([^"]+)"\)', css)
+    assert urls == [f"/app/static/fonts/{theme.FONT_FILE}"]
+    fonts = Path(theme.__file__).resolve().parents[2] / "static" / "fonts"
+    assert (fonts / theme.FONT_FILE).is_file() and (fonts / "archivo-OFL.txt").is_file()
+
+
+def test_leaderboard_ranks_each_column_on_its_own_and_marks_you():
+    rows = [{"name": "You", "points": 0, "accuracy": .6}, {"name": "Coin flip, on average", "points": 0, "accuracy": .5},
+            {"name": "Backs every AI call", "points": 40, "accuracy": .4}]
+    by_points = scorecard_page.ranking_html(rows, "points", c.fmt_points)
+    assert by_points.index("Backs every") < by_points.index("sd-place-you") < by_points.index("Coin flip")
+    by_rate = scorecard_page.ranking_html(rows, "accuracy", "{:.0%}".format)
+    assert by_rate.index("sd-place-you") < by_rate.index("Backs every")
+
+
+def test_a_group_without_results_shows_no_rate():
+    assert "%" not in scorecard_page.option_html("Low confidence", 0, float("nan"), float("nan"))
+    assert "width:25%" in scorecard_page.option_html("High confidence", 4, .25, -.01)
 
 
 def _spark_df():
@@ -142,3 +161,9 @@ def test_practice_chart_carries_no_dates_before_the_guess():
     rows = [{"date": f"2026-10-{i:02d}", "stock": 100 + i, "spy": 100} for i in range(1, 11)]
     assert "2026-10" not in str(charts.matchup_chart(rows, "Mystery stock", show_dates=False).to_dict())
     assert "2026-10" in str(charts.matchup_chart(rows, "AAA", decided_on="2026-10-05").to_dict())
+
+
+def test_a_one_week_chart_labels_each_day_once():
+    df = pd.DataFrame({"date": pd.date_range("2026-12-16", periods=6), "portfolio_value": range(6), "spy_value": range(6)})
+    ticks = charts.equity_chart(df).to_dict()["layer"][0]["encoding"]["x"]["axis"]["values"]
+    assert [t["date"] for t in ticks] == [16, 17, 18, 19, 20, 21]

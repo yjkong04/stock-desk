@@ -99,7 +99,7 @@ def pill(text: str) -> str:
 
 
 def tag(level: str, text: str) -> str:
-    lvl = level if level in ("gain", "loss") else "muted"
+    lvl = level if level in ("gain", "loss", "warn") else "muted"
     return f'<span class="sd-tag sd-tag-{lvl}">{esc(text)}</span>'
 
 
@@ -113,6 +113,30 @@ def matchup_legend(name: str, rows: list[dict], start: dict | None = None) -> st
     return (f'<div class="sd-legend"><span><span class="sd-key sd-key-stock"></span>{esc(name)} '
             f'<b>{fmt_pct(last["stock"] / first["stock"] - 1)}</b></span>'
             f'<span><span class="sd-key sd-key-spy"></span>SPY <b>{fmt_pct(last["spy"] / first["spy"] - 1)}</b></span></div>')
+
+
+def market_head(tile: str, label: str, title: str) -> str:
+    """The top of a market-style page: a square tile, a small line of context, and the question or name."""
+    long = " sd-tile-long" if len(tile) > 3 else ""
+    return (f'<div class="sd-head"><div class="sd-tile{long}">{esc(tile)}</div><div><p class="sd-label">{esc(label)}</p>'
+            f'<p class="sd-title">{esc(title)}</p></div></div>')
+
+
+def fact_row(name: str, value: str, sub: str = "", value_sub: str = "", tone: str | None = None) -> str:
+    """One line of a list: what it is on the left, its number on the right, with small print under either."""
+    cls = f"sd-{tone}" if tone in _TONES else ""
+    small = f"<small>{esc(sub)}</small>" if sub else ""
+    small_value = f"<small>{esc(value_sub)}</small>" if value_sub else ""
+    return (f'<div class="sd-row"><span><b>{esc(name)}</b>{small}</span>'
+            f'<span class="sd-end"><b class="{cls}">{esc(value)}</b>{small_value}</span></div>')
+
+
+def option_row(name: str, sub: str, share: float | None, note: str = "") -> str:
+    """A row with a bar as long as `share` (0 to 1) and the same share in a pill. No share means no bar and a dash."""
+    bar = "" if share is None else f'<div class="sd-bar" style="width:{min(max(share, 0), 1) * 100:.0f}%"></div>'
+    small = f"<br><small>{esc(sub)}</small>" if sub else ""
+    return (f'<div class="sd-option"><span>{esc(name)}{small}{bar}</span><small>{esc(note)}</small>'
+            f'<span class="sd-chance">{MINUS if share is None else f"{share:.0%}"}</span></div>')
 
 
 def label_with_help(text: str, glossary_key: str) -> str:

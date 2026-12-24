@@ -107,12 +107,24 @@ def fake_research_without_data(monkeypatch) -> None:
     monkeypatch.setattr(research_page, "_price_history", lambda t: [])
 
 
+def go_to(at, page: str):
+    """Opens another dashboard page in the same session, like clicking its link. AppTest.switch_page only knows pages
+    that are files, and ours are functions, so this looks the page up in what st.navigation registered."""
+    url = "" if page == "Play" else page.lower().replace(" ", "-")
+    at._page_hash = next(h for h, info in at._registered_pages.items() if info["url_pathname"] == url)
+    return at.run()
+
+
 def open_app(page: str = "Play"):
-    """Runs the whole dashboard with one page open. Only the open page renders, as in a browser."""
+    """Runs the whole dashboard and opens one page. Only the open page renders, as in a browser."""
     from pathlib import Path
 
     from streamlit.testing.v1 import AppTest
 
-    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30)
-    at.session_state["page"] = page
-    return at.run()
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    return at if page == "Play" else go_to(at, page)
+
+
+def current_page(at) -> str:
+    return next(info["url_pathname"] for h, info in at._registered_pages.items()
+                if h == at._finished_page_script_hash) or "play"

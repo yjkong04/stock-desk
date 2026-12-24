@@ -132,7 +132,7 @@ def render(conn, now: datetime) -> None:
 
     price_run = db.latest_universe_run(conn, "price")
     fundamentals_run = db.latest_universe_run(conn, "fundamentals")
-    with card("screen-freshness"):
+    with st.container():
         show(f'<p class="sd-muted">Price signals last refreshed: {esc(_run_summary(price_run))} '
              f'&middot; Fundamentals last refreshed: {esc(_run_summary(fundamentals_run))}</p>')
 
@@ -146,9 +146,10 @@ def render(conn, now: datetime) -> None:
     metric_keys = [key for key, _, _ in SLIDER_METRICS]
     full_ranges = default_ranges(rows, metric_keys)
 
+    rail, main = st.columns([1, 2.36], gap="large")
     selected: dict[str, tuple[float, float]] = {}
-    with card("screen-filters"):
-        show('<p class="sd-label">Filters</p>')
+    with rail, card("screen-filters"):
+        show('<p class="sd-card-title">Filters</p>')
         for key, label, kind in SLIDER_METRICS:
             full = full_ranges.get(key)
             if full is None:
@@ -165,8 +166,8 @@ def render(conn, now: datetime) -> None:
 
     matches = filter_rows(rows, selected, full_ranges)
 
-    with card("screen-results"):
-        show(f'<p class="sd-label">Results ({len(matches)} of {len(rows)} candidates)</p>')
+    with main:
+        show(f'<p class="sd-title">{len(matches)} of {len(rows)} candidates match</p>')
         if not matches:
             show('<p class="sd-muted">No cached candidates satisfy these filters.</p>')
             return
@@ -177,13 +178,15 @@ def render(conn, now: datetime) -> None:
             for key, label, kind in SLIDER_METRICS:
                 table_row[label] = format_value(kind, r.get(key)) if key in r else MINUS
             table_rows.append(table_row)
-        st.dataframe(pd.DataFrame(table_rows), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(table_rows), hide_index=True, width="stretch")
 
         for r in sorted(matches, key=lambda r: r["ticker"]):
-            c1, c2, c3 = st.columns([1, 3, 1], vertical_alignment="center")
-            c1.markdown(f'<p class="sd-num">{esc(r["ticker"])}</p>', unsafe_allow_html=True)
-            c2.markdown(f'<p class="sd-muted">{esc(r.get("name", ""))}</p>', unsafe_allow_html=True)
-            if c3.button("Add to watchlist", key=f"screen-add-{r['ticker']}"):
+            with st.container(key=f"row-off-{r['ticker']}"):
+                name, add = st.columns([3, 1], vertical_alignment="center")
+                with name:
+                    show(f'<p class="sd-row-name"><b>{esc(r["ticker"])}</b><small>{esc(r.get("name", ""))}</small></p>')
+                clicked = add.button("Add to watchlist", key=f"screen-add-{r['ticker']}", width="stretch")
+            if clicked:
                 try:
                     db.add_ticker(conn, r["ticker"], clock.utcnow())
                     show(f'<p class="sd-muted">Added {esc(r["ticker"])} to the watchlist.</p>')

@@ -4,7 +4,7 @@ import pytest
 
 from desk import config, db, game
 from desk.ui.pages import play_page
-from tests.helpers import make_proposal, open_app, seed_prices
+from tests.helpers import current_page, make_proposal, open_app, seed_prices
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_locking_a_call_decided_elsewhere_does_not_overwrite_it(conn):
 def test_empty_state_leads_to_practice(conn):
     at = open_app()
     _click(at, "to-practice")
-    assert at.session_state["page"] == "Practice"
+    assert current_page(at) == "practice"
     assert any("Practice needs stored prices" in m.value for m in at.markdown)
 
 
@@ -96,3 +96,20 @@ def test_an_overdue_result_says_it_is_waiting_for_prices(conn):
     pick = game.open_picks(conn, date(2026, 12, 24))[0]
     assert "Waiting for prices, was due Nov 10" in play_page.in_play_html(pick, date(2026, 12, 24))
     assert "Next result Nov 10" in play_page.in_play_html(pick, date(2026, 11, 5))
+
+
+def _lock_keys(at) -> list[str]:
+    return [b.key for b in at.button if (b.key or "").startswith("lock-")]
+
+
+def test_yes_beside_a_call_opens_it_on_the_ticket(conn):
+    first, second = make_proposal(conn, ticker="AAA"), make_proposal(conn, ticker="BBB")
+    at = open_app()
+    assert not _lock_keys(at)  # nothing to lock before choosing a side
+    _click(at, f"yes-{first}")
+    assert _lock_keys(at) == [f"lock-{first}"]
+    assert _status(conn, first)[0] == "pending"
+    _click(at, f"lock-{first}")
+    assert _status(conn, first)[0] == "approved" and _status(conn, second)[0] == "pending"
+    # The next call opens without a side, so a second click can't lock it by accident.
+    assert not _lock_keys(at)

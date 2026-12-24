@@ -5,10 +5,13 @@ analytical — prioritize interpretability over visual complexity.
 
 ## Main navigation
 
-Play, Practice, Scorecard, Portfolio, Watchlist, Research, Screening, Models, Holdings, Run log.
-`app.py` lists them in `PAGES`. Only the open tab renders, so a page must not rely on another
-page having run first. Give every keyed input `persist_state="session"`, or its value (including
-unsaved text) is lost when the reader switches tabs.
+The top row holds only the four pages of the game: Play, Practice, Scorecard, Portfolio. Everything else
+sits under **More**, grouped by what it is for: Watchlist, Research, Screening; Holdings; Models, Run log.
+A new page goes under More unless it is part of the daily loop. `app.py` lists them in `MAIN` and `MORE`.
+
+Each page is a real `st.Page` with its own address (`/scorecard`), so reload and the back button work. Only
+the open page runs, so a page must not rely on another having run first. Give every keyed input
+`persist_state="session"`, or its value (including unsaved text) is lost when the reader changes pages.
 
 ## The game
 
@@ -21,7 +24,26 @@ typeface or exact colors.
   Yes. Don't add rewards for trading more, trading bigger, or opening the app daily.
 - Show the AI's measured hit rate, or say there isn't one yet. Never invent odds.
 - Practice rounds use stored real prices and stay separate from the score and the ledger.
-- Green and red mean right/wrong, gain/loss, Yes/No. A stock or portfolio line is blue and SPY is grey.
+- Green and red mean right/wrong, gain/loss, Yes/No. In charts, see Look below.
+
+## Look
+
+Modeled on how Kalshi's product is laid out (looked at live on 2026-12-24), without its name, logo or typeface.
+
+- White page, hairline borders, 16px card corners, pill buttons, condensed 30px headings. No color bands, no
+  oversized headlines: Yejin rejected both.
+- **Play is a market page.** Tile and question, a two-line chart with dotted grid and values on the right, then
+  open calls as rows with one bold number and outlined Yes / No pills. The ticket sits beside it and nothing is
+  committed until Lock in pick. The bold number is the stock's gap to SPY and is labeled as that; it is not a chance.
+- **No side is preselected** on the ticket, so the page never leans toward trading.
+- **The Scorecard is a leaderboard page**: a points chart, ranked columns, then groups of calls as rows with a bar
+  and a percentage pill.
+- **Other pages reuse those parts**: a main column with a card beside it (Practice, Portfolio, Watchlist, Holdings,
+  Research), a filter rail on the left (Screening), and one item per row with its number on the right. Building
+  blocks are in `desk/ui/components.py`: `market_head`, `fact_row`, `option_row`.
+- On a phone-width window the side card moves below, and long rows wrap instead of squeezing.
+- Charts: green for the subject (stock, portfolio, you), blue for SPY or the rival. Always name both in a legend.
+- Archivo is bundled in `static/fonts` with its license. Never load a font from the internet.
 
 ## Design
 

@@ -15,7 +15,8 @@ from desk import clock, config, db, metrics, scoring, signals, valuation
 from desk.fetch import company, prices
 from desk.fetch.edgar import is_quarterly_period, quarterly_only, trailing_year
 from desk.ui import charts
-from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, label_with_help, show
+from desk.ui.components import (MINUS, card, esc, fmt_big_money, fmt_money, fmt_pct, label_with_help, market_head,
+                                show)
 from desk.ui.pages.watchlist_page import LABELS, _edgar_client, fundamentals_rows
 
 MAX_DESCRIPTION_CHARS = 300
@@ -162,8 +163,7 @@ def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, year: 
                  "fundamentals, price history, or peer comparisons are available for this ticker.</p>")
             return
 
-        show(f'<p class="sd-body" style="font-size:2.2rem;"><span class="sd-num">{composite:.1f}</span>'
-             ' <span class="sd-muted" style="font-size:1rem;">/ 100</span></p>')
+        show(f'<div class="sd-payout"><span>Out of 100</span><b class="sd-total">{composite:.1f}</b></div>')
         show('<p class="sd-muted">This is NOT a buy/sell recommendation -- it is a quantitative '
              "snapshot across growth, profitability, financial health, valuation, and risk, each "
              "scored against same-sector watchlist peers where enough are tracked. A strong "
@@ -174,25 +174,33 @@ def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, year: 
             info = result["categories"].get(category)
             if info is None:
                 continue
-            score_text = "Not enough data" if info["score"] is None else f'{info["score"]:.1f}'
-            weight_text = f'{info["weight"] * 100:.0f}%' if info["weight"] else "0%"
-            show(f'<p class="sd-label">{label_with_help(info["label"], category)} '
-                 f'<span class="sd-muted">&middot; score {esc(score_text)} &middot; weight {esc(weight_text)}</span></p>')
+            weight = f'{info["weight"] * 100:.0f}%' if info["weight"] else "0%"
+            show(_category_html(info, category, weight))
             if not info["metrics"]:
                 show('<p class="sd-muted">No computable metrics for this category.</p>')
                 continue
-            for metric_key, metric_info in info["metrics"].items():
-                value_text = format_score_metric_value(metric_key, metric_info["value"])
-                if metric_info["sector_adjusted"]:
-                    source_text = f'Sector-adjusted ({metric_info["peer_count"]} peers)'
-                else:
-                    source_text = (f'Generic benchmark ({metric_info["peer_count"]} peers, not enough '
-                                   "tracked in this sector)")
-                metric_label = label_with_help(LABELS.get(metric_key) or metric_key.replace("_", " "), metric_key)
-                show(f'<p class="sd-body"><span class="sd-num">{esc(value_text)}</span> '
-                     f'{metric_label} -- '
-                     f'score {metric_info["score"]:.1f} '
-                     f'<span class="sd-muted">&middot; {esc(source_text)}</span></p>')
+            with st.expander(f"How {info['label'].lower()} was scored"):
+                show("".join(_score_metric_html(key, metric) for key, metric in info["metrics"].items()))
+
+
+def _category_html(info: dict, category: str, weight: str) -> str:
+    """A score category as a row: a bar as long as its score out of 100, and the score in a pill."""
+    score = info["score"]
+    bar = "" if score is None else f'<div class="sd-bar" style="width:{min(max(score, 0), 100):.0f}%"></div>'
+    note = "Not enough data" if score is None else f"weight {weight}"
+    return (f'<div class="sd-option"><span>{label_with_help(info["label"], category)}{bar}</span>'
+            f'<small>{esc(note)}</small><span class="sd-chance">{MINUS if score is None else f"{score:.1f}"}</span></div>')
+
+
+def _score_metric_html(key: str, metric: dict) -> str:
+    if metric["sector_adjusted"]:
+        source = f'Sector-adjusted ({metric["peer_count"]} peers)'
+    else:
+        source = f'Generic benchmark ({metric["peer_count"]} peers, not enough tracked in this sector)'
+    label = label_with_help(LABELS.get(key) or key.replace("_", " "), key)
+    return (f'<div class="sd-row"><span>{label}<small>{esc(source)}</small></span><span class="sd-end">'
+            f'<b>{esc(format_score_metric_value(key, metric["value"]))}</b><small>score {metric["score"]:.1f}</small>'
+            '</span></div>')
 
 
 def _resolve_ticker(conn) -> str | None:
@@ -263,6 +271,7 @@ def _performance_section(ticker: str) -> list[dict]:
         rel, rel_adj = (relative_return_vs_benchmark(rows, bench_rows) if ticker != config.BENCHMARK
                         else (None, False))
 
+        st.altair_chart(charts.price_chart(pd.DataFrame(rows)), width="stretch")
         total_suffix = "" if used_adj else ", excludes dividends"
         rel_suffix = "" if rel_adj else " (price only)"
         row1 = st.columns(2)
@@ -284,8 +293,6 @@ def _performance_section(ticker: str) -> list[dict]:
         row2[1].markdown(f'<p class="sd-label">{rel_label}</p>'
                          f'<p class="sd-body {rel_cls}">{esc(rel_text)}</p>',
                          unsafe_allow_html=True)
-
-        st.altair_chart(charts.price_chart(pd.DataFrame(rows)), use_container_width=True)
 
         ma50, ma200 = last_moving_average(closes, 50), last_moving_average(closes, 200)
         last_close = closes[-1]
@@ -330,8 +337,8 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
         if not rows:
             show('<p class="sd-muted">No reported fundamentals found for this ticker.</p>')
             return fundamentals, single_cadence
-        show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {label_with_help(label, key)} '
-                     f'<span class="sd-muted">&middot; {esc(asof)}</span></p>' for key, label, v, asof in rows))
+        show("".join(f'<div class="sd-row"><span>{label_with_help(label, key)}<small>{esc(asof)}</small></span>'
+                     f'<b class="sd-end">{esc(v)}</b></div>' for key, label, v, asof in rows))
 
         trendable = {key: periods for key, periods in single_cadence.items() if len(periods) >= 2}
         show('<p class="sd-label">Trend</p>')
@@ -350,7 +357,7 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
                                       key=f"ttm-{ticker}-{options[choice]}", persist_state="session")
             if use_ttm:
                 periods = apply_ttm(periods)
-            st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(periods)), use_container_width=True)
+            st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(periods)), width="stretch")
     return fundamentals, single_cadence
 
 
@@ -399,10 +406,10 @@ def _valuation_section(ticker: str, fundamentals: dict, year: dict, history: dic
                     continue
                 show(f'<p class="sd-label">{label_with_help(_CATEGORY_TITLES[category], category)}</p>')
                 show("".join(
-                    f'<p class="sd-body"><span class="sd-num">{esc(format_ratio_value(k, i["value"]))}</span> '
-                    f'{label_with_help(i["label"], k)} <span class="sd-muted">&middot; as of {esc(i["as_of"])}</span></p>'
+                    f'<div class="sd-row"><span>{label_with_help(i["label"], k)}<small>As of {esc(i["as_of"])}</small></span>'
+                    f'<b class="sd-end">{esc(format_ratio_value(k, i["value"]))}</b></div>'
                     for k, i in items))
-        with st.expander("Why aren't P/E, P/B, etc. shown?"):
+        with st.expander("Which ratios are missing, and why?"):
             for label, reason in valuation.missing_ratio_reasons().items():
                 show(f'<p class="sd-body"><span class="sd-num">{esc(label.replace("_", " "))}</span>: '
                      f'<span class="sd-muted">{esc(reason)}</span></p>')
@@ -440,14 +447,16 @@ def render(conn, now: datetime) -> None:
     score_closes = [r["close"] for r in score_rows]
     score_bench_rows = (_price_history(config.BENCHMARK) if ticker != config.BENCHMARK else score_rows)
     score_bench_closes = [r["close"] for r in score_bench_rows]
-    _score_section(conn, ticker, score_overview, score_fundamentals, trailing_year(score_raw_history), score_history,
-                   score_closes, score_bench_closes)
 
-    top = st.columns(2)
-    with top[0]:
-        overview = _overview_section(ticker)
-    with top[1]:
+    show(market_head(ticker, score_overview.get("sector") or "Sector not available",
+                     score_overview.get("name") or ticker))
+    main, side = st.columns([1.7, 1], gap="large")
+    with main:
         _performance_section(ticker)
+        overview = _overview_section(ticker)
+    with side:
+        _score_section(conn, ticker, score_overview, score_fundamentals, trailing_year(score_raw_history),
+                       score_history, score_closes, score_bench_closes)
 
     bottom = st.columns(2)
     with bottom[0]:
