@@ -83,3 +83,15 @@ def test_build_dataset_pools_across_tickers(conn):
 
 def test_build_dataset_empty_when_no_benchmark_prices(conn):
     assert price_features.build_dataset(conn, ["AAPL"], horizon=5) == []
+
+
+def test_feature_label_rows_leaves_out_relative_return_when_a_benchmark_date_is_missing():
+    ticker_prices = _dated([100.0 + i for i in range(50)])
+    benchmark_prices = [p for i, p in enumerate(_dated([400.0 + i for i in range(50)])) if i != 20]
+    rows = price_features.feature_label_rows("AAPL", ticker_prices, benchmark_prices, horizon=1)
+    has_it = {r["date"]: "relative_return_21d_vs_benchmark" in r for r in rows}
+    assert not has_it[ticker_prices[41]["date"]]  # its 21-day window starts on the missing day
+    assert has_it[ticker_prices[42]["date"]]
+    row = next(r for r in rows if r["date"] == ticker_prices[42]["date"])
+    assert row["relative_return_21d_vs_benchmark"] == pytest.approx((142 / 121 - 1) - (442 / 421 - 1), abs=1e-4)
+    assert row["label_end_date"] == ticker_prices[43]["date"]

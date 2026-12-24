@@ -14,7 +14,7 @@ the baseline would violate `CLAUDE.md` §10.
 Linear regression was added specifically to answer a question the original Ridge-only result
 left open: *was Ridge's `alpha=1.0` regularization actively hurting it, or is there just not much
 real signal in these price features at this horizon?* Comparing unregularized OLS against Ridge
-on the same folds answers that directly — see "Evaluation results" below.
+on the same folds answers that directly — see "Superseded evaluation" below.
 
 ### What exists
 
@@ -43,11 +43,30 @@ on the same folds answers that directly — see "Evaluation results" below.
   look-ahead leakage (`CLAUDE.md` §4/§5). Out of scope until fundamentals snapshots carry real
   as-of metadata — a data-engineering task, not a modeling one.
 - **1-week horizon only** (`config.HORIZONS["1w"]`, 5 trading days). 1-month/3-month are deferred
-  until more nightly price history accumulates (see "Evaluation results" below for why).
+  until more nightly price history accumulates (see "Superseded evaluation" below for why).
 - **Pooled cross-sectionally** across the watchlist rather than one model per ticker, since each
   ticker alone has too few rows to fit anything meaningful.
 
-### Evaluation results (run 2026-12-03, against the real `data/desk.db`)
+### Corrected evaluation (run 2026-12-24)
+
+The 2026-12-03 run below had a leak. Each label is a 5-day forward return, so training rows from the last few
+days before a test period were labeled with prices from inside it. `walk_forward_evaluate` now leaves out
+every training row whose label ends on or after the first test day (`label_end_date`). The benchmark
+window is also matched to the ticker's own dates; no row in this data had a gap there.
+
+Same 20 tickers, 2,586 rows, 132 trading days (2026-06-08 → 2026-12-14), 5 of 5 folds run:
+
+| Model | Rows scored | MAE | RMSE | Directional accuracy | Rank correlation |
+|---|---:|---:|---:|---:|---:|
+| Historical-average baseline | 2,200 | 0.0359 | 0.0501 | 51.7% | n/a (constant prediction) |
+| Linear regression (unregularized) | 1,320 | 0.0370 | 0.0507 | 51.7% | -0.006 |
+| Ridge regression (alpha=1.0) | 1,320 | 0.0371 | 0.0508 | 51.4% | -0.007 |
+
+**The verdict is unchanged: neither model beats the baseline.** On the same dates as the 2026-12-03 run, removing
+the leak cut the rank correlation from about 0.05 to 0.01, so most of the faint ranking signal reported then
+came from the leak.
+
+### Superseded evaluation (run 2026-12-03, against the real `data/desk.db`)
 
 Reproduce with: `price_features.build_dataset(conn, tickers, horizon=config.HORIZONS["1w"])` →
 `training.compare_to_baseline(rows, n_folds=5)`, with `tickers` = the 20-ticker watchlist (every

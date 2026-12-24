@@ -61,7 +61,7 @@ def render(conn, now: datetime) -> None:
 
     with card("model-perf-coverage"):
         dates = sorted({r["date"] for r in rows})
-        show(f'<p class="sd-body">{label_with_help("Coverage", "n_folds")}: <b>{len(rows)}</b> pooled rows across '
+        show(f'<p class="sd-body">{label_with_help("Coverage", "coverage")}: <b>{len(rows)}</b> pooled rows across '
              f'<b>{len(tickers)}</b> tickers, <b>{len(dates)}</b> distinct trading days'
              + (f" ({dates[0]} → {dates[-1]})" if dates else "") + ".</p>")
 
@@ -77,7 +77,8 @@ def render(conn, now: datetime) -> None:
 
     with card("model-perf-folds"):
         show(f'<p class="sd-body">{label_with_help("Walk-forward folds", "walk_forward")}: '
-             f'<b>{n_folds_run}</b> run / <b>{N_FOLDS}</b> requested.</p>')
+             f'<b>{n_folds_run}</b> of <b>{N_FOLDS}</b> '
+             f'{label_with_help("requested rounds completed", "n_folds")}.</p>')
         if n_folds_run < N_FOLDS:
             show('<p class="sd-muted">Fewer folds ran than requested -- there isn\'t enough distinct trading-day '
                  'history yet to walk forward further. Treat these results as a thin, low-confidence sample.</p>')

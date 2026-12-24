@@ -4,7 +4,7 @@ from desk.models import baselines, evaluation
 
 
 def _row(date, ticker, actual):
-    return {"date": date, "ticker": ticker, "label_excess_return": actual}
+    return {"date": date, "label_end_date": date, "ticker": ticker, "label_excess_return": actual}
 
 
 def test_walk_forward_splits_expanding_window():
@@ -93,3 +93,19 @@ def test_walk_forward_evaluate_reports_fewer_folds_run_when_data_is_thin():
     assert result["n_folds_requested"] == 5
     assert result["n_folds_run"] == 0
     assert result["folds"] == []
+
+
+def test_walk_forward_leaves_out_training_rows_whose_label_ends_in_the_test_period():
+    dates = [f"2026-01-{d:02d}" for d in range(1, 13)]
+    # A 2-day label: the row for day 1 is only settled on day 3.
+    rows = [_row(d, "AAPL", 0.01) | {"label_end_date": dates[i + 2]} for i, d in enumerate(dates[:-2])]
+    trained_on = []
+
+    def predict_fn(train_rows, test_rows):
+        trained_on.append((max(r["label_end_date"] for r in train_rows), min(r["date"] for r in test_rows)))
+        return test_rows
+
+    result = evaluation.walk_forward_evaluate(rows, predict_fn, n_folds=2)
+    assert len(trained_on) == 2
+    assert all(last_label < test_start for last_label, test_start in trained_on)
+    assert result["folds"][0]["train_dates"] == dates[:1]  # days 2 and 3 end on days 4 and 5; testing starts on day 4

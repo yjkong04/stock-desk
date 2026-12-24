@@ -98,6 +98,7 @@ GLOSSARY: dict[str, str] = {
                             "regardless of the predicted size. 50% is what a coin flip would get.",
     "mean_rank_correlation": "On days with 2+ tickers scored, did the model at least rank them correctly from "
                              "best to worst expected return? 0 is no better than random, 1 is a perfect ranking.",
+    "coverage": "How much price history the evaluation could use. One pooled row is one ticker on one trading day.",
     "n_folds": "How many separate train-then-test rounds the walk-forward evaluation actually completed, out "
               "of how many were requested. Fewer rounds than requested means there wasn't enough price "
               "history yet to run them all.",
