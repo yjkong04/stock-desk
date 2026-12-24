@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import tempfile
+import time
 from string import Template
 from typing import Callable, Literal
 
@@ -48,7 +49,16 @@ class TickerAnalysis(BaseModel):
 
 
 class ClaudeError(RuntimeError):
-    """The CLI failed (usage limit, timeout, not installed). Not retried."""
+    """The CLI failed (usage limit, timeout, not installed). Not retried, except as TransientClaudeError."""
+
+
+class TransientClaudeError(ClaudeError):
+    """A failure that a fresh call can fix: a dropped connection, or an answer that never fit the schema."""
+
+
+# Matched against the CLI's own error text, which is all it gives us. Usage limits must never match.
+TRANSIENT_RE = re.compile(r"connection (closed|error)|unable to connect|error_max_structured_output_retries", re.I)
+RETRY_WAITS_S = (15, 60)  # wait before the 2nd and 3rd tries; Wi-Fi needs a moment after the Mac wakes
 
 
 class AnalysisError(RuntimeError):
@@ -135,7 +145,8 @@ def parse_cli_output(stdout: str, structured: bool):
     if not isinstance(obj, dict):
         raise ClaudeError("Claude CLI returned an unexpected JSON shape")
     if obj.get("is_error") or obj.get("subtype") != "success":
-        raise ClaudeError(str(obj.get("result") or obj.get("subtype") or "unknown error")[:300])
+        message = str(obj.get("result") or obj.get("subtype") or "unknown error")[:300]
+        raise (TransientClaudeError if TRANSIENT_RE.search(message) else ClaudeError)(message)
     if not structured:
         return str(obj.get("result", "")).strip()
     if isinstance(obj.get("structured_output"), dict):
@@ -143,6 +154,16 @@ def parse_cli_output(stdout: str, structured: bool):
     text = str(obj.get("result", "")).strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
     return json.loads(text)
+
+
+def _ask(runner: Runner, prompt: str, schema: dict | None):
+    """One answer from Claude, trying again after a transient failure."""
+    for wait in RETRY_WAITS_S:
+        try:
+            return parse_cli_output(runner(prompt, schema), structured=schema is not None)
+        except TransientClaudeError:
+            time.sleep(wait)
+    return parse_cli_output(runner(prompt, schema), structured=schema is not None)
 
 
 def build_prompt(ticker: str, data: dict, portfolio: dict, past_summaries: list[str], missing: list[str]) -> str:
@@ -168,7 +189,7 @@ def analyze_ticker(ticker: str, data: dict, portfolio: dict, past_summaries: lis
     payload = None
     for _ in range(2):
         try:
-            payload = parse_cli_output(runner(prompt, schema), structured=True)
+            payload = _ask(runner, prompt, schema)
             return TickerAnalysis.model_validate(payload)
         except (ValidationError, json.JSONDecodeError, TypeError) as e:
             last = e
@@ -192,4 +213,4 @@ def _run_digest_model(prompt: str, schema: dict | None) -> str:
 
 def write_digest(summaries: dict[str, str], macro: dict, runner: Runner = _run_digest_model) -> str:
     prompt = DIGEST_PROMPT.substitute(data=_dumps({"summaries": summaries, "macro": macro}))
-    return parse_cli_output(runner(prompt, None), structured=False)
+    return _ask(runner, prompt, None)

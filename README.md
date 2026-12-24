@@ -128,7 +128,7 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | AI step | `desk/analyst.py` — Sonnet per ticker, Opus for the nightly digest |
 | Rules, ledger, scorecard | `desk/rules.py`, `desk/portfolio.py`, `desk/scorecard.py` |
 | Stock splits | `desk/splits.py` |
-| Nightly job / schedule | `nightly.py`, `scripts/install_launchd.py` |
+| Nightly job / schedule | `nightly.py`, `desk/power.py` (keeps the Mac awake, waits for Wi-Fi), `scripts/install_launchd.py` |
 | Dashboard | `app.py`, `desk/ui/` |
 | Real holdings (optional, local only) | `desk/holdings.py`, `desk/ui/pages/holdings_page.py` |
 
@@ -152,7 +152,7 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | What | How |
 |---|---|
 | Check last night's run | Run log tab, or `tail data/logs/nightly.log data/logs/nightly.err.log` |
-| Keep the schedule running (macOS) | Leave the machine on or asleep (not shut down), or run `sudo pmset repeat wakeorpoweron MTWRFSU 23:55:00` |
+| Keep the schedule running (macOS) | Leave the Mac plugged in with the lid open, and run `sudo pmset repeat wakeorpoweron MTWRFSU 23:55:00` once so it wakes before midnight. The job keeps the Mac awake while it runs, but it can't stop the sleep that closing the lid causes |
 | Refresh Holdings | Drop a new brokerage positions export (CSV) into the directory set by `DESK_FIDELITY_DIR` (default `~/Documents/Finance/fidelity`) |
 | Fund fees on Holdings | Add rows to `data/expense_ratios.csv` (`ticker,expense_ratio_pct`) |
 | Claude usage | Roughly one Sonnet call per ticker plus one Opus call per night; trim the watchlist if you hit limits |
@@ -196,5 +196,6 @@ otherwise only live in a chat transcript.
 - Dividends aren't credited, in the paper portfolio or in SPY's side of the comparison.
 - Insider trades are listed as Form 4 filings (date and link), not parsed amounts.
 - Free news gives headlines and short summaries, not full articles.
-- The scheduled run needs your machine awake. Missed nights show as "Missed" on the Brief.
+- The scheduled run needs your machine awake until it finishes (about 20 minutes for 20 tickers). If the Mac sleeps
+  partway, the tickers it was analyzing can fail. Missed nights show as "Missed" on the Brief.
 - The launchd scheduling scripts are macOS-only; on other platforms, run `nightly.py` on your own schedule (e.g. cron).
