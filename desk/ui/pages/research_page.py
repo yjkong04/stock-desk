@@ -199,7 +199,7 @@ def _resolve_ticker(conn) -> str | None:
     watchlist = db.active_watchlist(conn)
     default = watchlist[0] if watchlist else ""
     raw = st.text_input("Ticker", value=default, key="research-ticker",
-                        placeholder="e.g. AAPL")
+                        placeholder="e.g. AAPL", persist_state="session")
     client = _edgar_client()
     query = raw.strip()
     if client is not None and query and len(query) >= 2:

@@ -71,12 +71,8 @@ def test_proposal_html_keeps_multiline_text_inside_html():
 
 
 def test_watchlist_summary_and_run_log_keep_multiline_text_inside_html(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from streamlit.testing.v1 import AppTest
-
     from desk import config, db
-    from tests.helpers import fake_research_without_data
+    from tests.helpers import fake_research_without_data, open_app
 
     fake_research_without_data(monkeypatch)
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
@@ -90,9 +86,11 @@ def test_watchlist_summary_and_run_log_keep_multiline_text_inside_html(tmp_path,
     db.finish_run(conn, run_id, "partial", INJECT, now)
     conn.close()
 
-    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
-    assert not at.exception
-    hits = [m.value for m in at.markdown if "evil.example" in m.value]
+    hits = []
+    for page in ("Watchlist", "Run log"):
+        at = open_app(page)
+        assert not at.exception
+        hits += [m.value for m in at.markdown if "evil.example" in m.value]
     assert len(hits) == 3  # summary row, run notes, ticker error
     for h in hits:
         _no_markdown_escape(h)

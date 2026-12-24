@@ -1,9 +1,10 @@
 """stock-desk dashboard. Run with: ./run-dashboard.sh"""
 import streamlit as st
 
-from desk import clock, config, db
+from desk import clock, config, db, game
 from desk.ui import guard, theme
-from desk.ui.pages import (brief, model_performance_page, portfolio_page, proposals_page, research_page,
+from desk.ui.components import fmt_points, show
+from desk.ui.pages import (brief, model_performance_page, play_page, portfolio_page, practice_page, research_page,
                            runlog_page, scorecard_page, screening_page, watchlist_page)
 
 st.set_page_config(page_title="stock-desk", layout="centered")
@@ -20,30 +21,39 @@ def get_conn(path: str):
 
 conn = get_conn(str(config.DB_PATH))
 now = clock.utcnow()
-pending = db.count_pending(conn)
 
-st.markdown("# stock-desk")
-tabs = st.tabs(["Brief", f"Proposals ({pending})" if pending else "Proposals", "Portfolio", "Scorecard",
-                "Watchlist", "Research", "Screening", "Model Performance", "Holdings", "Run log"])
-with tabs[0]:
-    brief.render(conn, now)
-with tabs[1]:
-    proposals_page.render(conn, now)
-with tabs[2]:
-    portfolio_page.render(conn, now)
-with tabs[3]:
-    scorecard_page.render(conn, now)
-with tabs[4]:
-    watchlist_page.render(conn, now)
-with tabs[5]:
-    research_page.render(conn, now)
-with tabs[6]:
-    screening_page.render(conn, now)
-with tabs[7]:
-    model_performance_page.render(conn, now)
-with tabs[8]:
+
+def header() -> None:
+    pending = db.count_pending(conn)
+    chips = brief.market_chips(conn, now.astimezone(play_page.TZ).date())
+    chips.append(f"Open calls <b>{pending}</b>")
+    chips.append(f"Points <b>{fmt_points(int(game.settled_picks(conn)['points'].sum()))}</b>")
+    show('<div class="sd-bar"><span class="sd-brand">stock-desk</span><span class="sd-chips">'
+         + "".join(f'<span class="sd-chip">{c}</span>' for c in chips) + "</span></div>")
+
+
+def render_holdings(conn, now) -> None:
     # Imported here only: real holdings stay inside this tab and never touch the database.
     from desk.ui.pages import holdings_page
     holdings_page.render()
-with tabs[9]:
-    runlog_page.render(conn, now)
+
+
+PAGES = {
+    "Play": play_page.render,
+    "Practice": practice_page.render,
+    "Scorecard": scorecard_page.render,
+    "Portfolio": portfolio_page.render,
+    "Watchlist": watchlist_page.render,
+    "Research": research_page.render,
+    "Screening": screening_page.render,
+    "Models": model_performance_page.render,
+    "Holdings": render_holdings,
+    "Run log": runlog_page.render,
+}
+
+header()
+# Only the open tab runs, so a click in the game doesn't also re-render research, models and holdings.
+for tab, render in zip(st.tabs(list(PAGES), key="page", on_change="rerun"), PAGES.values()):
+    if tab.open:
+        with tab:
+            render(conn, now)

@@ -22,8 +22,11 @@ API keys.
   without a human in the loop.
 - Approved trades fill at the next market open in a local paper ledger, then get
   scored against SPY over 1-week/1-month/3-month horizons.
-- A Streamlit dashboard (bound to `127.0.0.1` only) shows the daily brief, pending
-  proposals, portfolio, scorecard, watchlist, and run log.
+- A Streamlit dashboard (bound to `127.0.0.1` only) turns this into a game:
+  each AI call is a Yes/No question ("Will NVDA beat SPY?"), your answers earn or lose points once
+  the real result is in, and a leaderboard ranks you against backing every AI call. Practice rounds
+  use the price history already stored on your Mac. Portfolio, watchlist, research, screening and
+  the run log each have their own tab.
 
 ## Requirements
 
@@ -136,7 +139,7 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 
 **Treat it as a 3-month experiment.**
 
-- **Every morning before market open (about 2 minutes).** Read the Brief. Approve or reject each proposal and **always fill in the "Why?" note**, because those notes are the learning data. Approved trades fill at that morning's open. Undecided proposals expire after 2 trading days.
+- **Every morning before market open (about 2 minutes).** Open Play. Answer Yes (approve) or No (reject) on each open call and **always fill in the "Why?" note**, because those notes are the learning data. Approved trades fill at that morning's open. Undecided proposals expire after 2 trading days.
 - **Watchlist.** Keep 10–20 companies you genuinely want to understand, across different sectors. Avoid churning it; frequent changes make the scorecard hard to read.
 - **Weekly.** Check the Scorecard. Ignore any group with fewer than ~20 calls. The 1-month and 3-month horizons matter more than 1-week.
 - **After ~3 months, answer three questions:**
@@ -201,5 +204,5 @@ otherwise only live in a chat transcript.
   same codes for open-market and private trades, so the two can't be told apart.
 - Free news gives headlines and short summaries, not full articles.
 - The scheduled run needs your machine awake until it finishes (about 20 minutes for 20 tickers). If the Mac sleeps
-  partway, the tickers it was analyzing can fail. Missed nights show as "Missed" on the Brief.
+  partway, the tickers it was analyzing can fail. Missed nights show as "Missed" on the Play tab.
 - The launchd scheduling scripts are macOS-only; on other platforms, run `nightly.py` on your own schedule (e.g. cron).

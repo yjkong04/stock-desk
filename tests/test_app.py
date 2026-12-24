@@ -1,18 +1,23 @@
 from pathlib import Path
 
-from streamlit.testing.v1 import AppTest
+import pytest
 
 from desk import config
+from tests.helpers import open_app
+
+PAGES = ["Play", "Practice", "Scorecard", "Portfolio", "Watchlist", "Research", "Screening", "Models", "Holdings",
+         "Run log"]
 
 
-def test_app_renders_without_errors(tmp_path, monkeypatch):
+@pytest.mark.parametrize("page", PAGES)
+def test_every_page_renders_on_an_empty_database(page, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
     monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(config, "FIDELITY_DIR", tmp_path / "no-fidelity-here")
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
-    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    at = open_app(page)
     assert not at.exception
-    assert len(at.tabs) == 10
+    assert [t.label for t in at.tabs] == PAGES
 
 
 def test_seeded_app_escapes_html_and_approves(tmp_path, monkeypatch):
@@ -36,14 +41,20 @@ def test_seeded_app_escapes_html_and_approves(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
 
-    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    at = open_app()
     assert not at.exception
     texts = [m.value for m in at.markdown]
     assert not any("<script>" in t or "<img src=x" in t for t in texts)
     assert any("&lt;script&gt;" in t for t in texts)
-    assert any("&lt;img src=x" in t for t in texts)
+    assert any("&lt;img src=x" in m.value for m in open_app("Run log").markdown)
 
-    next(b for b in at.button if b.key == f"approve-{pid}").click()
+    next(b for b in at.button if b.key == f"yes-{pid}").click()
+    at.run()
+    assert not at.exception
+    check = db.connect(config.DB_PATH)
+    assert check.execute("SELECT status FROM proposals WHERE id=?", (pid,)).fetchone()[0] == "pending"  # not locked in
+    check.close()
+    next(b for b in at.button if b.key == f"lock-{pid}").click()
     at.run()
     assert not at.exception
     check = db.connect(config.DB_PATH)
@@ -51,7 +62,7 @@ def test_seeded_app_escapes_html_and_approves(tmp_path, monkeypatch):
     check.close()
 
 
-def test_holdings_tab_renders_synthetic_export_without_account_number(tmp_path, monkeypatch):
+def test_holdings_page_renders_synthetic_export_without_account_number(tmp_path, monkeypatch):
     import shutil
 
     fid = tmp_path / "fidelity"
@@ -61,7 +72,7 @@ def test_holdings_tab_renders_synthetic_export_without_account_number(tmp_path, 
     monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(config, "FIDELITY_DIR", fid)
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
-    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    at = open_app("Holdings")
     assert not at.exception
     texts = [m.value for m in at.markdown]
     assert any("BBBBX" in t for t in texts)
@@ -69,7 +80,7 @@ def test_holdings_tab_renders_synthetic_export_without_account_number(tmp_path, 
     assert not any("X00000000" in str(df.value.to_dict()) for df in at.dataframe)
 
 
-def test_holdings_tab_unreadable_export_shows_friendly_message(tmp_path, monkeypatch):
+def test_holdings_page_unreadable_export_shows_friendly_message(tmp_path, monkeypatch):
     fid = tmp_path / "fidelity"
     fid.mkdir()
     (fid / "bad.csv").write_bytes(b"\xff\xfe\x00bad")
@@ -77,7 +88,7 @@ def test_holdings_tab_unreadable_export_shows_friendly_message(tmp_path, monkeyp
     monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(config, "FIDELITY_DIR", fid)
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
-    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    at = open_app("Holdings")
     assert not at.exception
     assert any("Couldn&#x27;t read the Fidelity export" in m.value or "Couldn't read the Fidelity export" in m.value
                for m in at.markdown)
@@ -89,7 +100,7 @@ def test_app_refuses_to_run_on_a_non_local_address(tmp_path, monkeypatch):
     real = st.get_option
     monkeypatch.setattr(st, "get_option", lambda key: "0.0.0.0" if key == "server.address" else real(key))
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
-    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    at = open_app()
     assert not at.exception
     assert any("only runs on this Mac" in e.value for e in at.error)
     assert len(at.tabs) == 0

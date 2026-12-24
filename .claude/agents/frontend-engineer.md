@@ -13,7 +13,7 @@ Present data and model output clearly and honestly — every chart answers a spe
 
 - `docs/ui_guidelines.md` (Dashboard and UX Requirements) for navigation, visualization, and transparency requirements.
 - `docs/architecture.md` for where UI code lives relative to `desk/`'s data and analysis layers.
-- `desk/ui/theme.py` and `desk/ui/charts.py` for the existing visual language — quiet Altair line charts, no gridlines, a specific muted color palette (`TOKENS`). New charts should match this, not introduce a second visual style (e.g. don't introduce Plotly alongside the existing Altair charts without discussing it first).
+- `desk/ui/theme.py` and `desk/ui/charts.py` for the existing visual language — Altair line charts, the game rules and color meanings in `docs/ui_guidelines.md`, one color palette (`TOKENS`). New charts should match this, not introduce a second visual style (e.g. don't introduce Plotly alongside the existing Altair charts without discussing it first).
 - `desk/ui/components.py`, `desk/ui/guard.py` for existing reusable card/layout components and the localhost-only binding — preserve both.
 - `desk/ui/pages/*.py` for the page-module pattern (`render(conn, now) -> None`) already used by every existing page.
 

@@ -5,12 +5,22 @@ analytical — prioritize interpretability over visual complexity.
 
 ## Main navigation
 
-1. Overview
-2. Stock Discovery
-3. Stock Analysis
-4. Predictions
-5. Portfolio
-6. Model Performance
+Play, Practice, Scorecard, Portfolio, Watchlist, Research, Screening, Models, Holdings, Run log.
+`app.py` lists them in `PAGES`. Only the open tab renders, so a page must not rely on another
+page having run first.
+
+## The game
+
+The look and interaction take cues from prediction markets such as Kalshi (one question per card, a
+small two-line chart, Yes/No buttons, a ticket that spells out the stakes). Don't copy its name, logo,
+typeface or exact colors.
+
+- A call is a question with a checkable answer. Yes approves the AI's proposal, No rejects it.
+- Points reward being right, never activity: right and wrong are worth the same, and No scores like
+  Yes. Don't add rewards for trading more, trading bigger, or opening the app daily.
+- Show the AI's measured hit rate, or say there isn't one yet. Never invent odds.
+- Practice rounds use stored real prices and stay separate from the score and the ledger.
+- Green and red mean right/wrong, gain/loss, Yes/No. A stock or portfolio line is blue and SPY is grey.
 
 ## Design
 

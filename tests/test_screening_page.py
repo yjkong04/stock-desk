@@ -1,11 +1,10 @@
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 
 from desk import config, db
 from desk.ui.pages import screening_page as s
-from tests.helpers import fake_research_without_data
+from tests.helpers import fake_research_without_data, open_app
 
 UTC = timezone.utc
 
@@ -106,8 +105,6 @@ def _seed_universe(conn, now):
 
 
 def test_screening_page_renders_with_seeded_universe(tmp_path, monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
     _paths(tmp_path, monkeypatch)
     conn = db.connect(config.DB_PATH)
     now = datetime(2026, 1, 1, tzinfo=UTC)
@@ -116,33 +113,27 @@ def test_screening_page_renders_with_seeded_universe(tmp_path, monkeypatch):
     db.finish_universe_run(conn, run_id, "ok", None, now)
     conn.close()
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Screening")
     assert not at.exception
 
-    texts = [m.value for m in at.tabs[6].markdown]
+    texts = [m.value for m in at.markdown]
     assert any("Price signals last refreshed" in t for t in texts)
-    table = at.tabs[6].dataframe[0].value  # a real pandas DataFrame, not just a truthy widget object
+    table = at.dataframe[0].value  # a real pandas DataFrame, not just a truthy widget object
     assert "AAA" in table["Ticker"].tolist()
 
 
 def test_screening_page_handles_empty_universe(tmp_path, monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
     _paths(tmp_path, monkeypatch)
     db.connect(config.DB_PATH).close()
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Screening")
     assert not at.exception
 
-    texts = [m.value for m in at.tabs[6].markdown]
+    texts = [m.value for m in at.markdown]
     assert any("No candidate universe cached yet" in t for t in texts)
 
 
 def test_screening_page_add_to_watchlist_button_and_full_watchlist_error(tmp_path, monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
     _paths(tmp_path, monkeypatch)
     conn = db.connect(config.DB_PATH)
     now = datetime(2026, 1, 1, tzinfo=UTC)
@@ -153,14 +144,13 @@ def test_screening_page_add_to_watchlist_button_and_full_watchlist_error(tmp_pat
     conn.close()
     fake_research_without_data(monkeypatch)
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Screening")
     assert not at.exception
 
-    add_buttons = [b for b in at.tabs[6].button if b.label == "Add to watchlist"]
+    add_buttons = [b for b in at.button if b.label == "Add to watchlist"]
     assert add_buttons
     add_buttons[0].click()
     at.run()
     assert not at.exception
-    texts = [m.value for m in at.tabs[6].markdown]
+    texts = [m.value for m in at.markdown]
     assert any("watchlist is full" in t for t in texts)
