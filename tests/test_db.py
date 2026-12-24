@@ -130,3 +130,72 @@ def test_tickers_needing_outcomes(conn):
                  "VALUES (?, '3m', 0.1, 0.05, '2027-02-23')", (pid,))
     conn.commit()
     assert db.tickers_needing_outcomes(conn) == []
+
+
+def test_upsert_universe_candidates_inserts_and_preserves_added_at_on_update(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    first = datetime(2026, 1, 1, tzinfo=UTC)
+    second = datetime(2026, 1, 8, tzinfo=UTC)
+    db.upsert_universe_candidates(conn, [{"ticker": "AAPL", "name": "Apple Inc."}], first)
+    db.upsert_universe_candidates(conn, [{"ticker": "AAPL", "name": "Apple Inc. (renamed)"}], second)
+    row = conn.execute("SELECT * FROM universe_candidates WHERE ticker='AAPL'").fetchone()
+    assert row["name"] == "Apple Inc. (renamed)"
+    assert row["added_at"] == db.clock.iso(first)  # added_at never changes on re-upsert
+
+
+def test_universe_candidate_tickers_returns_sorted_list(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    db.upsert_universe_candidates(conn, [{"ticker": "MSFT", "name": "Microsoft"},
+                                         {"ticker": "AAPL", "name": "Apple"}], now)
+    assert db.universe_candidate_tickers(conn) == ["AAPL", "MSFT"]
+
+
+def test_upsert_universe_metrics_round_trips_and_overwrites(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    row = {"ticker": "AAPL", "metric_key": "net_margin", "value": 0.25, "category": "profitability",
+           "as_of": "2026-09-30", "source": "edgar", "retrieved_at": "2026-12-01T00:00:00+00:00"}
+    db.upsert_universe_metrics(conn, [row])
+    db.upsert_universe_metrics(conn, [{**row, "value": 0.30}])  # re-fetch with a new value
+    got = conn.execute("SELECT value FROM universe_metrics WHERE ticker='AAPL' AND metric_key='net_margin'").fetchone()
+    assert got["value"] == 0.30
+
+
+def test_universe_metrics_wide_omits_missing_metrics_never_fills_zero(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    db.upsert_universe_candidates(conn, [{"ticker": "AAPL", "name": "Apple"},
+                                         {"ticker": "MSFT", "name": "Microsoft"}], now)
+    db.upsert_universe_metrics(conn, [{"ticker": "AAPL", "metric_key": "net_margin", "value": 0.25,
+                                       "category": "profitability", "as_of": "2026-09-30",
+                                       "source": "edgar", "retrieved_at": "2026-12-01T00:00:00+00:00"}])
+    wide = {row["ticker"]: row for row in db.universe_metrics_wide(conn)}
+    assert wide["AAPL"]["net_margin"] == 0.25
+    assert "net_margin" not in wide["MSFT"]  # absent, not 0 or None
+
+
+def test_universe_run_lifecycle_records_tickers(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    run_id = db.create_universe_run(conn, "price", now)
+    db.record_universe_ticker(conn, run_id, "AAPL", "ok")
+    db.record_universe_ticker(conn, run_id, "XYZ", "failed", "no price data")
+    db.finish_universe_run(conn, run_id, "partial", "1 ticker failed", now)
+    run = conn.execute("SELECT * FROM universe_runs WHERE id=?", (run_id,)).fetchone()
+    assert run["kind"] == "price" and run["status"] == "partial"
+    tickers = {r["ticker"]: r["status"] for r in
+               conn.execute("SELECT * FROM universe_run_tickers WHERE run_id=?", (run_id,))}
+    assert tickers == {"AAPL": "ok", "XYZ": "failed"}
+
+
+def test_latest_universe_run_filters_by_kind(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    assert db.latest_universe_run(conn, "price") is None
+    price_run = db.create_universe_run(conn, "price", now)
+    db.finish_universe_run(conn, price_run, "ok", None, now)
+    fund_run = db.create_universe_run(conn, "fundamentals", now)
+    db.finish_universe_run(conn, fund_run, "ok", None, now)
+    latest_price, latest_fund = db.latest_universe_run(conn, "price"), db.latest_universe_run(conn, "fundamentals")
+    assert latest_price is not None and latest_price["id"] == price_run
+    assert latest_fund is not None and latest_fund["id"] == fund_run

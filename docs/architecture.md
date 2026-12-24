@@ -1,5 +1,20 @@
 # Architecture
 
+## Technology stack
+
+Python backend, Streamlit frontend. Libraries introduced as needed, not all upfront: pandas,
+NumPy, Plotly/Altair, scikit-learn, XGBoost/LightGBM (when justified), yfinance + provider SDKs,
+SQLite, Pydantic for validation, pytest, python-dotenv.
+
+## Architecture principles
+
+- Separate data collection from analysis, analysis from ML, business logic from the Streamlit UI.
+- Keep components independently testable.
+- Avoid duplicating calculations — one source of truth per metric (`desk/metrics.py`,
+  `desk/signals.py`, etc.).
+- Type hints where appropriate; consistent error handling; configuration outside business logic.
+- Don't place the entire application inside `app.py`.
+
 ## Decision: extend, don't fork
 
 `CLAUDE.md` originally sketched a separate `stock-predictor/` project tree (its own `app.py`,

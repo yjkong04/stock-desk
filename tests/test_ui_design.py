@@ -2,7 +2,10 @@ from datetime import date, datetime, timezone
 
 import pandas as pd
 
+from desk import scoring, valuation
 from desk.ui import charts, components as c, theme
+from desk.ui.glossary import GLOSSARY
+from desk.ui.pages.watchlist_page import LABELS
 
 MINUS = "−"
 
@@ -93,6 +96,37 @@ def test_sparkline_spec_shows_shape():
     ds = next(iter(spec["datasets"].values()))
     closes = [r["close"] for r in ds]
     assert len(closes) == 30 and max(closes) > min(closes)
+
+
+def test_label_with_help_adds_tooltip_for_known_key():
+    html = c.label_with_help("Net margin", "net_margin")
+    assert 'title="' in html and GLOSSARY["net_margin"] in html
+    assert "Net margin" in html and "sd-help-icon" in html
+
+
+def test_label_with_help_falls_back_to_plain_label_for_unknown_key():
+    html = c.label_with_help("<script>Mystery metric</script>", "no_such_key")
+    assert html == c.esc("<script>Mystery metric</script>")
+    assert "title=" not in html
+
+
+def test_glossary_covers_every_metric_key_shown_on_the_dashboard():
+    # Fundamentals rows (watchlist_page.LABELS), scoring categories/metrics, and the
+    # valuation/growth ratio keys computed by desk/valuation.py all get rendered through
+    # label_with_help() -- every key those modules can produce must have a glossary
+    # entry, or a dashboard page would silently show a plain label with no explanation.
+    growth_output_keys = {f"{key}_yoy_growth" for key in valuation._GROWTH_METRICS}
+    required_keys = (set(LABELS)                                  # fundamentals rows
+                     | set(scoring.CATEGORY_METRICS)                # score category titles
+                     | {key for keys in scoring.CATEGORY_METRICS.values() for key in keys}  # score metrics
+                     | growth_output_keys                           # compute_growth_rates() output keys
+                     | {"price_to_sales", "net_margin", "operating_cash_flow_margin",
+                        "cash_to_debt", "liabilities_to_assets"}     # compute_ratios() output keys
+                     | set(valuation.missing_ratio_reasons())       # "why isn't P/E shown" expander
+                     | {"total_return", "max_drawdown", "volatility", "relative_return",
+                        "moving_average", "brier_score", "beat_spy", "avg_vs_spy"})  # free-text keys
+    uncovered = required_keys - set(GLOSSARY)
+    assert not uncovered, f"desk/ui/glossary.py is missing entries for: {sorted(uncovered)}"
 
 
 def test_typography_rules_beat_streamlit_markdown_defaults():

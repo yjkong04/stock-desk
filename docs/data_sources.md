@@ -1,8 +1,27 @@
 # Data Sources
 
-Per `CLAUDE.md` §4: every source listed here has been evaluated for rate limits, API-key
-requirements, coverage, and reliability before being integrated. Nothing is assumed "free and
-complete" by default.
+Every source listed here has been evaluated for rate limits, API-key requirements, coverage, and
+reliability before being integrated. Nothing is assumed "free and complete" by default.
+
+## Policy (applies to every provider below and any new one)
+
+Before integrating a new provider: investigate its API, rate limits, key requirement, historical
+coverage, licensing/permitted usage, and reliability — document the limitations found.
+
+**Data integrity** — every important record retains source, ticker, metric, value, reporting
+period, publication/availability date, and retrieval timestamp. Distinguish fiscal-period-end
+date from filing date from the date information actually became public — critical for
+backtesting; never use information in a historical simulation before it would really have been
+available.
+
+**Missing and incorrect data** — never silently fill a missing value with zero or an average;
+never fabricate unavailable history; flag stale data and suspicious outliers; handle splits,
+dividends, ticker changes, and delistings correctly; communicate incomplete datasets explicitly
+rather than hiding the gap.
+
+**Caching** — cache to reduce API load, improve dashboard performance, and respect rate limits,
+with expiration tuned per data type (financial statements refresh far less often than live
+prices).
 
 ## Historical prices
 
@@ -73,6 +92,65 @@ complete" by default.
   text context for the LLM, not as structured numeric data yet.
 - **Authoritative for**: reported US company financial figures, per `CLAUDE.md` §4 — prefer this
   over any third-party aggregator once fundamentals/ratios work (Phase 2) begins.
+
+### Universe fundamentals refresh — real timing check (2026-12-03)
+
+Ran `universe_refresh.run_fundamentals` against a real 50-ticker subset of
+`data/universe/sp500_constituents.csv` (the first 50 rows, `/tmp/sp500_subset_50.csv`), against
+a throwaway database (`DESK_DATA_DIR=/tmp/universe_timing_check/data`), using the real
+`SEC_USER_AGENT` from this repo's `.env`, with `UNIVERSE_EDGAR_CALLS_PER_SECOND=2.0` and
+`UNIVERSE_YFINANCE_CALLS_PER_SECOND=1.0` (the defaults in `desk/config.py`) and
+`universe_refresh.default_deps()` (real `Edgar` and `desk.fetch.company.overview`, not fakes).
+
+Result: `ok` in `50.8` seconds for 50 tickers (`1.02` seconds/ticker). All 50 tickers in the
+subset (including `GOOG`/`GOOGL` dual-class shares) completed with status `ok` and no EDGAR
+coverage gaps or yfinance failures — `universe_run_tickers` shows zero `failed` rows for this
+run. Extrapolating linearly to the full ~503-ticker list: `~503 * 1.02s ≈ 513s ≈ 8.6 minutes`.
+
+This **revises the spec's original 15–20 minute estimate downward** — a full run is roughly
+8–9 minutes, not 15–20, under real network conditions on 2026-12-03. The per-ticker time
+(~1.02s) lines up almost exactly with the `UNIVERSE_YFINANCE_CALLS_PER_SECOND=1.0` floor (one
+yfinance call per ticker, minimum 1.0s apart) — i.e. the yfinance rate limit, not EDGAR's or
+actual network latency, is the binding constraint for this run. The EDGAR limiter
+(`UNIVERSE_EDGAR_CALLS_PER_SECOND=2.0`) never visibly added wait time here, since each EDGAR
+call's own round-trip latency was apparently already close to or above its 0.5s floor.
+
+Because the result is comfortably faster than planned for, there is no correctness or
+reliability reason to loosen the current rate limits — they are not causing a problem. If
+faster full runs become desirable, `UNIVERSE_YFINANCE_CALLS_PER_SECOND` is the one to raise
+first (it is the observed bottleneck), but doing so is a tuning decision for the orchestrator/
+user, not something this check changes on its own. No tickers failed in this run, so this check
+did not surface any EDGAR coverage gaps to document — that risk (e.g. ADRs or non-equity
+tickers with no SEC filer) remains real for the full 503-ticker list and should be watched on
+the first full run.
+
+## Screening universe (Phase 4, Sub-project A)
+
+- **Candidate list**: `data/universe/sp500_constituents.csv`, a bundled, user-editable snapshot
+  of S&P 500 constituents (sourced once from Wikipedia's "List of S&P 500 companies"; see that
+  file's commit history for the snapshot date). Replacing this file changes what gets screened —
+  it is not fetched live.
+- **Refresh cadence**: price-based signals daily (`universe_refresh.py --kind price`),
+  fundamentals + market cap weekly (`universe_refresh.py --kind fundamentals`) — split because
+  fundamentals only change quarterly at most while price signals change daily, and fundamentals
+  are the expensive, one-request-per-ticker call.
+- **Rate limiting**: `desk/fetch/throttle.py`, defaults in `desk/config.py`
+  (`UNIVERSE_EDGAR_CALLS_PER_SECOND`, `UNIVERSE_YFINANCE_CALLS_PER_SECOND`) — see the real timing
+  check above for why the current defaults are not a bottleneck worth loosening yet.
+- **Scheduling**: `scripts/install_launchd.py` writes (but does not activate)
+  `com.stockdesk.universe-price` and `com.stockdesk.universe-fundamentals` launchd jobs, mirroring
+  the existing nightly job's opt-in activation step.
+- **Run tracking**: `universe_runs`/`universe_run_tickers` — dedicated tables, kept separate from
+  the existing `runs`/`run_tickers` (which have a `CHECK` constraint on `kind` and several other
+  tables' foreign keys into them) rather than widened to cover this. These do not currently
+  appear on the Run Log page.
+- **`status='ok'` does not mean every field succeeded.** `universe_run_tickers.status='ok'` for a
+  `fundamentals` run means EDGAR fundamentals were fetched successfully — it does not guarantee
+  `market_cap` (a separate, independently-failing yfinance call) also succeeded. When it doesn't,
+  that ticker's row still gets an `error` note (e.g. `"market_cap unavailable (yfinance) --
+  price_to_sales not computed"`) even though `status` stays `'ok'`, since the EDGAR-derived
+  ratios are genuinely usable. Check `error`, not just `status`, before assuming full coverage for
+  a ticker.
 
 ## News
 

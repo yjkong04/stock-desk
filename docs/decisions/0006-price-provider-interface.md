@@ -1,7 +1,13 @@
 # 0006 — Formalize a `PriceProvider` interface (or explicitly decide not to)
 
-**Status**: Proposed. No code yet — opened for review before implementation, per the user's
-request to review Phase 1 wrap-up PRs before any building starts.
+**Status**: Implemented. Single-ticker shape chosen (see "Open question" below) —
+`desk/fetch/prices.py` now defines a `PriceProvider` `Protocol`; `fetch_yfinance` is single-ticker
+and conforms, `fetch_stooq` already did. The yfinance batch HTTP call is kept as a private
+`_fetch_yfinance_batch` helper used only by `fetch_prices` (the nightly job's default `primary`).
+`price_history` now calls `primary`/`fallback` directly instead of delegating through
+`fetch_prices`, since it was already single-ticker. Two `tests/test_prices.py` fixtures needed
+their `primary` callable's return shape updated from `(rows, failed)` to `rows` to match the new
+contract — the rest of the existing suite passed unmodified, plus one new conformance test.
 
 ## Context
 

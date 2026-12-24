@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from desk import config
+from desk.ui.glossary import GLOSSARY
 
 MINUS = "−"
 _TZ = ZoneInfo(config.MARKET_TZ)
@@ -95,6 +96,19 @@ def status_dot(level: str, text: str) -> str:
 
 def pill(text: str) -> str:
     return f'<span class="sd-pill">{esc(text)}</span>'
+
+
+def label_with_help(text: str, glossary_key: str) -> str:
+    """A label with a native browser tooltip (the HTML `title` attribute) showing its
+    glossary definition, so dashboard pages can stay readable to someone without a
+    finance background without adding a visible caption to every metric.
+
+    Falls back to a plain escaped label when `glossary_key` has no entry in
+    desk/ui/glossary.py, rather than silently showing an empty tooltip."""
+    definition = GLOSSARY.get(glossary_key)
+    if not definition:
+        return esc(text)
+    return f'<span class="sd-help" title="{esc(definition)}">{esc(text)} <span class="sd-help-icon">ⓘ</span></span>'
 
 
 def show(markup: str) -> None:

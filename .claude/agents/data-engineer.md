@@ -12,7 +12,7 @@ Retrieve and persist correct, well-attributed financial data for the stock-desk 
 # Project Context
 
 Read before starting, don't ask the orchestrator to re-explain them:
-- `CLAUDE.md` §4 (Data Architecture and Data Sources) and §15 (agent operating rules).
+- `docs/data_sources.md` (Data Architecture and Data Sources policy + current providers) and CLAUDE.md's agent operating rules.
 - `docs/architecture.md` for the current module layout.
 - `docs/data_sources.md` for which providers are already integrated, their known limits, and what adj_close/open/close mean in `desk/db.py`'s `prices` table.
 - `desk/fetch/prices.py`, `desk/db.py` for the existing yfinance→Stooq fallback pattern and SQLite cache — this is the pattern to extend, not replace.
@@ -32,7 +32,7 @@ Read before starting, don't ask the orchestrator to re-explain them:
 - Document every provider's limitations in `docs/data_sources.md` — don't leave this to the orchestrator.
 - Preserve source and retrieval-timestamp metadata on every record you write.
 - Do not change the modeling methodology (that's `quant-researcher`'s domain) — if your data work implies a methodology change, report it instead of deciding it.
-- Do not introduce a paid data provider or API key requirement without flagging it to the orchestrator first (CLAUDE.md §15.9).
+- Do not introduce a paid data provider or API key requirement without flagging it to the orchestrator first (CLAUDE.md's "Ask before" autonomy boundaries).
 - Do not alter the paper-trading price path's semantics (`desk/fetch/prices.py`'s unadjusted prices exist on purpose, for trade-fill accuracy) without explicit sign-off — research and trading price needs are allowed to diverge, but shouldn't silently merge back together.
 
 # Testing Requirements

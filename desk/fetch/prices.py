@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 import logging
 from datetime import date, timedelta
-from typing import Protocol, cast
+from typing import Protocol, cast, runtime_checkable
 
 import pandas as pd
 import requests
@@ -22,22 +22,18 @@ STOOQ_URL = "https://stooq.com/q/d/l/"
 log = logging.getLogger(__name__)
 
 
+@runtime_checkable
 class PriceProvider(Protocol):
-    """A single-ticker daily-price fetcher: given a ticker and a date range, returns a list of
-    {"ticker","date","open","close","adj_close","source"} rows (adj_close may be None), plus
-    "split_ratio" on every row if the source reports splits, or an empty list on total failure -- never raises. `fetch_stooq` already conforms to this shape;
-    `fetch_yfinance_single` below is a single-ticker wrapper around the batch `fetch_yfinance`
-    call that also conforms. A future provider (e.g. Tiingo, see
-    docs/decisions/0003-historical-price-provider.md) should implement this same shape.
+    """Common contract for single-ticker price fetchers (see docs/decisions/0006).
 
-    This formalizes docs/decisions/0006-price-provider-interface.md's named contract. It does
-    NOT change fetch_prices()/price_history()'s existing behavior or signatures -- those keep
-    using the batch-shaped fetch_yfinance + per-ticker fetch_stooq exactly as before, so the
-    nightly job and the Research page are unaffected. This Protocol exists so a new provider has
-    something concrete to implement against; wiring one into fetch_prices()'s batch+fallback
-    orchestration is a separate decision, not made here."""
+    Returns an empty list rather than raising when no data is available for the ticker, so
+    callers (`price_history`, `fetch_prices`) can fall back without special-casing exceptions.
 
-    def __call__(self, ticker: str, start: date, end: date) -> list[dict]: ...
+    Rows have the keys ticker, date, open, close, adj_close (may be None) and source, plus
+    split_ratio on every row if the source reports splits.
+    """
+
+    def __call__(self, ticker: str, start: date, end: date, /) -> list[dict]: ...
 
 
 def _split_ratios(sub: pd.DataFrame) -> dict | None:
@@ -86,7 +82,13 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
     return rows, failed
 
 
-def fetch_yfinance(tickers: list[str], start: date, end: date) -> tuple[list[dict], list[str]]:
+def _fetch_yfinance_batch(tickers: list[str], start: date, end: date) -> tuple[list[dict], list[str]]:
+    """Batch yfinance call: one HTTP request for N tickers instead of N requests.
+
+    Kept as an internal helper (not part of the public `PriceProvider` contract) so
+    `fetch_prices`'s nightly batch job retains this performance optimization while the public
+    `fetch_yfinance` below exposes the single-ticker shape every provider conforms to.
+    """
     import yfinance as yf
 
     df = yf.download(tickers, start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(),
@@ -97,17 +99,12 @@ def fetch_yfinance(tickers: list[str], start: date, end: date) -> tuple[list[dic
     return frame_to_rows(df, tickers, "yfinance")
 
 
-def fetch_yfinance_single(ticker: str, start: date, end: date) -> list[dict]:
-    """Single-ticker PriceProvider-conforming wrapper around the batch fetch_yfinance call --
-    for a caller that wants the named provider contract directly, rather than going through
-    fetch_prices()'s batch+per-ticker-fallback orchestration."""
-    rows, failed = fetch_yfinance([ticker], start, end)
+def fetch_yfinance(ticker: str, start: date, end: date) -> list[dict]:
+    rows, failed = _fetch_yfinance_batch([ticker], start, end)
     return [] if ticker in failed else rows
 
 
 def fetch_stooq(ticker: str, start: date, end: date, session: HttpGetter = requests) -> list[dict]:
-    # Already matches PriceProvider's (ticker, start, end) -> list[dict] shape. Can still raise
-    # on an HTTP error (callers like fetch_prices already wrap it in try/except for that).
     resp = session.get(STOOQ_URL, params={"s": f"{ticker.lower()}.us", "i": "d",
                                           "d1": start.strftime("%Y%m%d"), "d2": end.strftime("%Y%m%d")}, timeout=30)
     resp.raise_for_status()
@@ -123,25 +120,32 @@ def fetch_stooq(ticker: str, start: date, end: date, session: HttpGetter = reque
              "adj_close": None, "source": "stooq"} for _, r in df.iterrows()]
 
 
-def price_history(ticker: str, days: int = 400, *, primary=fetch_yfinance, fallback=fetch_stooq) -> list[dict]:
+def price_history(ticker: str, days: int = 400, *, primary: PriceProvider = fetch_yfinance,
+                  fallback: PriceProvider = fetch_stooq) -> list[dict]:
     """On-demand price history for a single ticker, for the Research page (not the nightly batch).
 
-    Reuses fetch_prices's yfinance-then-Stooq fallback; never raises so a Streamlit page can
+    Calls the yfinance-then-Stooq `PriceProvider`s directly; never raises so a Streamlit page can
     degrade gracefully (an empty list) instead of crashing on a bad ticker or provider outage.
     """
     end = date.today()
     start = end - timedelta(days=days)
     try:
-        rows, _failed = fetch_prices([ticker], start, end, primary=primary, fallback=fallback)
+        rows = primary(ticker, start, end)
     except Exception as e:
-        log.warning("price_history failed for %s (%s)", ticker, type(e).__name__)
-        return []
+        log.warning("yfinance failed for %s (%s); falling back to Stooq", ticker, type(e).__name__)
+        rows = []
+    if not rows:
+        try:
+            rows = fallback(ticker, start, end)
+        except Exception as e:
+            log.warning("Stooq failed for %s (%s)", ticker, type(e).__name__)
+            rows = []
     ticker_rows = [r for r in rows if r["ticker"] == ticker]
     return sorted(ticker_rows, key=lambda r: r["date"])
 
 
-def fetch_prices(tickers: list[str], start: date, end: date, *, primary=fetch_yfinance,
-                 fallback=fetch_stooq) -> tuple[list[dict], list[str]]:
+def fetch_prices(tickers: list[str], start: date, end: date, *, primary=_fetch_yfinance_batch,
+                 fallback: PriceProvider = fetch_stooq) -> tuple[list[dict], list[str]]:
     try:
         rows, failed = primary(tickers, start, end)
     except Exception as e:
