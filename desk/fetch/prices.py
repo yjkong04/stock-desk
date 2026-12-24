@@ -1,6 +1,9 @@
 """Daily open/close prices. yfinance first, Stooq as a fallback.
 
-Prices are unadjusted on purpose: they match what a real fill would have paid.
+Neither source is truly unadjusted: both restate past open/close prices after a stock split (but not,
+in yfinance's case, for dividends). desk/splits.py converts them back to what a real fill would have
+paid before they're stored. For that, yfinance rows also carry "split_ratio" (new shares per old on
+that date, or None). Stooq has no split data, so its rows don't have the key at all.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ log = logging.getLogger(__name__)
 
 class PriceProvider(Protocol):
     """A single-ticker daily-price fetcher: given a ticker and a date range, returns a list of
-    {"ticker","date","open","close","adj_close","source"} rows (adj_close may be None), or an
+    {"ticker","date","open","close","adj_close","source"} rows (adj_close may be None), plus "split_ratio" on every row if it reports splits, or an
     empty list on total failure -- never raises. `fetch_stooq` already conforms to this shape;
     `fetch_yfinance_single` below is a single-ticker wrapper around the batch `fetch_yfinance`
     call that also conforms. A future provider (e.g. Tiingo, see
@@ -35,6 +38,20 @@ class PriceProvider(Protocol):
     def __call__(self, ticker: str, start: date, end: date) -> list[dict]: ...
 
 
+def _split_ratios(sub: pd.DataFrame) -> dict | None:
+    """Row label -> split ratio. A split on a day without a price moves to the next priced day, which
+    is the first one trading in new shares. None if there's no such day yet: the split can't be placed."""
+    out: dict = {}
+    pending = 1.0
+    for idx, r in sub.iterrows():
+        if pd.notna(r["Stock Splits"]) and r["Stock Splits"] > 0:
+            pending *= float(r["Stock Splits"])
+        if pending != 1.0 and pd.notna(r["Open"]) and pd.notna(r["Close"]):
+            out[idx] = pending
+            pending = 1.0
+    return out if pending == 1.0 else None
+
+
 def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[list[dict], list[str]]:
     rows: list[dict] = []
     failed: list[str] = []
@@ -46,6 +63,8 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
             sub = df[t]
         else:
             sub = df
+        # Taken before incomplete rows are dropped: a split can land on a day without a price.
+        ratios = _split_ratios(sub) if "Stock Splits" in sub.columns else None
         sub = sub.dropna(subset=["Open", "Close"])
         if sub.empty:
             failed.append(t)
@@ -53,9 +72,12 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
         has_adj = "Adj Close" in sub.columns
         for idx, r in sub.iterrows():
             adj = r["Adj Close"] if has_adj else None
-            rows.append({"ticker": t, "date": pd.Timestamp(idx).date().isoformat(),
-                         "open": float(r["Open"]), "close": float(r["Close"]),
-                         "adj_close": float(adj) if pd.notna(adj) else None, "source": source})
+            row = {"ticker": t, "date": pd.Timestamp(idx).date().isoformat(),
+                   "open": float(r["Open"]), "close": float(r["Close"]),
+                   "adj_close": float(adj) if pd.notna(adj) else None, "source": source}
+            if ratios is not None:
+                row["split_ratio"] = ratios.get(idx)
+            rows.append(row)
     return rows, failed
 
 
@@ -63,7 +85,7 @@ def fetch_yfinance(tickers: list[str], start: date, end: date) -> tuple[list[dic
     import yfinance as yf
 
     df = yf.download(tickers, start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(),
-                     auto_adjust=False, progress=False, group_by="ticker", threads=False)
+                     auto_adjust=False, actions=True, progress=False, group_by="ticker", threads=False)
     return frame_to_rows(df, tickers, "yfinance")
 
 
