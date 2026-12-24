@@ -1,6 +1,7 @@
 import pytest
 
 from desk.ui.pages import watchlist_page as w
+from tests.helpers import open_app
 
 
 def test_fundamentals_rows_formats_known_metrics_in_order():
@@ -39,10 +40,6 @@ def _paths(tmp_path, monkeypatch):
 
 def test_seeded_watchlist_survives_corrupt_data_and_escapes(tmp_path, monkeypatch):
     from datetime import date, datetime, timedelta, timezone
-    from pathlib import Path
-
-    from streamlit.testing.v1 import AppTest
-
     from desk import config, db
     from tests.helpers import fake_research_without_data
 
@@ -62,8 +59,7 @@ def test_seeded_watchlist_survives_corrupt_data_and_escapes(tmp_path, monkeypatc
     db.save_summary(conn, run_id, first, date(2026, 11, 24), "not json")
     conn.close()
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Watchlist")
     assert not at.exception
     texts = [m.value for m in at.markdown]
     assert not any("<script>" in t for t in texts)
@@ -110,10 +106,6 @@ def test_insider_sections_survive_malformed_snapshots():
 def test_detail_shows_insider_trades_escaped(tmp_path, monkeypatch):
     import json
     from datetime import datetime, timezone
-    from pathlib import Path
-
-    from streamlit.testing.v1 import AppTest
-
     from desk import config, db
     from tests.helpers import fake_research_without_data
     from tests.test_form4 import owner, txn
@@ -128,7 +120,7 @@ def test_detail_shows_insider_trades_escaped(tmp_path, monkeypatch):
     filing = _filing(txn("P", "A"), owners=owner("&lt;b&gt;Example&lt;/b&gt;"))
     (folder / "ticker_AAA.json").write_text(json.dumps({"data": {"insider_filings": [filing]}}))
 
-    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    at = open_app("Watchlist")
     assert not at.exception
     text = next(m.value for m in at.markdown if "Insider buys and sells" in m.value)
     assert "bought 1,000 of Common Stock at $50.25" in text

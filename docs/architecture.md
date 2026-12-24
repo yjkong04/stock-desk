@@ -37,6 +37,9 @@ stock-desk/
 │   ├── signals.py                # Price-based quant signals: momentum, volatility, z-score,
 │   │                              #   drawdown, RSI, SPY-relative return (pure functions, unit-tested)
 │   ├── scorecard.py                # Outcome tracking + calibration (Brier score)
+│   ├── game.py                       # Picks, points, streaks, leaderboard: derived from proposals +
+│   │                                  #   outcomes, never stored
+│   ├── practice.py                   # Practice rounds built from stored prices
 │   ├── analyst.py                   # LLM-based per-ticker analysis (paper-trading only)
 │   ├── splits.py                       # Stock splits: stores fetched prices as they really traded
 │   ├── portfolio.py, rules.py, ...    # Paper-trading ledger logic

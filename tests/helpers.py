@@ -98,10 +98,21 @@ class FakeYahoo:
 
 
 def fake_research_without_data(monkeypatch) -> None:
-    """For whole-app tests about other tabs: AppTest renders every tab, and the Research tab opens on the
-    first watchlist ticker, which would otherwise fetch its prices and overview live."""
+    """For whole-app tests that open every page: the Research page opens on the first watchlist ticker,
+    which would otherwise fetch its prices and overview live."""
     from desk.fetch import company
     from desk.ui.pages import research_page
 
     monkeypatch.setattr(research_page, "_overview", lambda t: company.overview(t, loader=lambda _: {}))
     monkeypatch.setattr(research_page, "_price_history", lambda t: [])
+
+
+def open_app(page: str = "Play"):
+    """Runs the whole dashboard with one page open. Only the open page renders, as in a browser."""
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30)
+    at.session_state["page"] = page
+    return at.run()

@@ -98,6 +98,23 @@ def pill(text: str) -> str:
     return f'<span class="sd-pill">{esc(text)}</span>'
 
 
+def tag(level: str, text: str) -> str:
+    lvl = level if level in ("gain", "loss") else "muted"
+    return f'<span class="sd-tag sd-tag-{lvl}">{esc(text)}</span>'
+
+
+def fmt_points(n: int) -> str:
+    return f"{MINUS if n < 0 else '+' if n > 0 else ''}{abs(n)}"
+
+
+def matchup_legend(name: str, rows: list[dict], start: dict | None = None) -> str:
+    """Chart legend with each line's change since `start` (default: the first row), so the lines are told apart by name and not only by color."""
+    first, last = start or rows[0], rows[-1]
+    return (f'<div class="sd-legend"><span><span class="sd-key sd-key-stock"></span>{esc(name)} '
+            f'<b>{fmt_pct(last["stock"] / first["stock"] - 1)}</b></span>'
+            f'<span><span class="sd-key sd-key-spy"></span>SPY <b>{fmt_pct(last["spy"] / first["spy"] - 1)}</b></span></div>')
+
+
 def label_with_help(text: str, glossary_key: str) -> str:
     """A label with a native browser tooltip (the HTML `title` attribute) showing its
     glossary definition, so dashboard pages can stay readable to someone without a

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Local AI research desk for a paper portfolio"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-  "streamlit>=1.40,<2",
+  "streamlit>=1.67,<2",
   "altair>=5.4,<6",
   "pandas>=2.2,<3",
   "pydantic>=2.9,<3",

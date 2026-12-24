@@ -160,7 +160,7 @@ def render(conn, now: datetime) -> None:
             step = (disp_hi - disp_lo) / 100 or 0.01
             chosen = st.slider(label, min_value=disp_lo, max_value=disp_hi,
                                 value=(disp_lo, disp_hi), step=step, key=f"screen-{key}",
-                                help=GLOSSARY.get(key))
+                                help=GLOSSARY.get(key), persist_state="session")
             selected[key] = (scale_from_display(kind, chosen[0]), scale_from_display(kind, chosen[1]))
 
     matches = filter_rows(rows, selected, full_ranges)

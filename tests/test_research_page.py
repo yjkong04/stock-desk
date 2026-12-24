@@ -2,6 +2,7 @@ import pytest
 
 from desk import metrics
 from desk.ui.pages import research_page as r
+from tests.helpers import open_app
 
 
 def test_truncate_description_short_text_unchanged():
@@ -175,10 +176,6 @@ def _fake_overview(ticker: str) -> dict:
 
 
 def test_research_page_renders_for_valid_ticker_with_full_data(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from streamlit.testing.v1 import AppTest
-
     from desk import config, db
     from desk.ui.pages import research_page, watchlist_page
 
@@ -193,11 +190,10 @@ def test_research_page_renders_for_valid_ticker_with_full_data(tmp_path, monkeyp
     monkeypatch.setattr(watchlist_page, "_edgar_client", lambda: FakeEdgar())
     monkeypatch.setattr(research_page, "_edgar_client", lambda: FakeEdgar())
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Research")
     assert not at.exception
 
-    at.tabs[5].text_input[0].set_value("AAPL")
+    at.text_input[0].set_value("AAPL")
     at.run()
     assert not at.exception
     texts = [m.value for m in at.markdown]
@@ -211,10 +207,6 @@ def test_research_page_renders_for_valid_ticker_with_full_data(tmp_path, monkeyp
 
 
 def test_research_page_score_section_handles_missing_sector(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from streamlit.testing.v1 import AppTest
-
     from desk import config, db
     from desk.ui.pages import research_page, watchlist_page
 
@@ -232,10 +224,9 @@ def test_research_page_score_section_handles_missing_sector(tmp_path, monkeypatc
     monkeypatch.setattr(watchlist_page, "_edgar_client", lambda: FakeEdgar())
     monkeypatch.setattr(research_page, "_edgar_client", lambda: FakeEdgar())
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Research")
 
-    at.tabs[5].text_input[0].set_value("AAPL")
+    at.text_input[0].set_value("AAPL")
     at.run()
     assert not at.exception
     texts = [m.value for m in at.markdown]
@@ -340,10 +331,6 @@ def test_peer_metrics_returns_empty_without_a_sector(tmp_path, monkeypatch):
 
 
 def test_research_page_handles_empty_price_history(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from streamlit.testing.v1 import AppTest
-
     from desk import config, db
     from desk.ui.pages import research_page, watchlist_page
 
@@ -356,10 +343,9 @@ def test_research_page_handles_empty_price_history(tmp_path, monkeypatch):
     monkeypatch.setattr(watchlist_page, "_edgar_client", lambda: FakeEdgar())
     monkeypatch.setattr(research_page, "_edgar_client", lambda: FakeEdgar())
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Research")
 
-    at.tabs[5].text_input[0].set_value("NODATA")
+    at.text_input[0].set_value("NODATA")
     at.run()
     assert not at.exception
     texts = [m.value for m in at.markdown]
@@ -367,10 +353,6 @@ def test_research_page_handles_empty_price_history(tmp_path, monkeypatch):
 
 
 def test_research_page_rejects_invalid_ticker_without_crashing(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from streamlit.testing.v1 import AppTest
-
     from desk import config, db
     from desk.ui.pages import research_page, watchlist_page
 
@@ -383,10 +365,9 @@ def test_research_page_rejects_invalid_ticker_without_crashing(tmp_path, monkeyp
     monkeypatch.setattr(watchlist_page, "_edgar_client", lambda: FakeEdgar())
     monkeypatch.setattr(research_page, "_edgar_client", lambda: FakeEdgar())
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Research")
 
-    at.tabs[5].text_input[0].set_value("not a ticker!")
+    at.text_input[0].set_value("not a ticker!")
     at.run()
     assert not at.exception
     texts = [m.value for m in at.markdown]

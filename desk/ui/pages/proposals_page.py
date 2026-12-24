@@ -1,13 +1,11 @@
-"""Proposals: one card per AI proposal with Approve / Reject."""
+"""An AI proposal written out in full, and the list of recent decisions. Used by the Play page."""
 from __future__ import annotations
 
 import json
-from datetime import datetime
 
 import streamlit as st
 
-from desk import clock, portfolio
-from desk.ui.components import card, esc, esc_block, link, pill, show
+from desk.ui.components import esc, esc_block, link, pill, show
 
 STATUS_TEXT = {
     "approved": "Approved, fills at the next open",
@@ -40,30 +38,11 @@ def proposal_html(p) -> str:
     )
 
 
-def render(conn, now: datetime) -> None:
-    rows = conn.execute("SELECT * FROM proposals WHERE status='pending' ORDER BY id DESC").fetchall()
-    if not rows:
-        with card("proposals-empty"):
-            show('<p class="sd-muted">No proposals waiting. The AI saw nothing worth changing.</p>')
-    for p in rows:
-        with card(f"proposal-{p['id']}"):
-            show(proposal_html(p))
-            note = st.text_input("Why? (optional)", key=f"note-{p['id']}", placeholder="One line on your reasoning")
-            _, c_reject, c_approve = st.columns([4, 1, 1])
-            for clicked, approve in ((c_reject.button("Reject", key=f"reject-{p['id']}"), False),
-                                     (c_approve.button("Approve", key=f"approve-{p['id']}", type="primary"), True)):
-                if not clicked:
-                    continue
-                try:
-                    portfolio.decide(conn, p["id"], approve=approve, note=note, now=clock.utcnow())
-                except ValueError:
-                    st.toast("This proposal was already decided.")
-                st.rerun()
-
+def render_recent(conn) -> None:
     decided = conn.execute("SELECT ticker, action, status, decision_note FROM proposals "
                            "WHERE status != 'pending' ORDER BY id DESC LIMIT 20").fetchall()
     if decided:
-        with st.expander("Recent decisions"):
+        with st.expander("Recent decisions and notes"):
             for d in decided:
                 note = f" · “{esc_block(d['decision_note'])}”" if d["decision_note"] else ""
                 show(f'<p class="sd-muted">{esc(d["action"].capitalize())} {esc(d["ticker"])} · '
