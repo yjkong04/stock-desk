@@ -80,13 +80,13 @@ def parse(xml: bytes, issuer_cik: int) -> dict:
 def _transaction(node: ET.Element, derivative: bool) -> dict:
     code = _text(node, "transactionCoding/transactionCode")
     direction = {"A": "acquired", "D": "disposed"}.get(
-        _text(node, "transactionAmounts/transactionAcquiredDisposedCode/value"))
+        _text(node, "transactionAmounts/transactionAcquiredDisposedCode/value") or "")
     shares = _number(node, "transactionAmounts/transactionShares/value")
     price = _number(node, "transactionAmounts/transactionPricePerShare/value")
     return {
         "date": _date(node, "transactionDate/value"),
         "code": code,
-        "code_meaning": CODES.get(code, (OTHER, None))[1],
+        "code_meaning": CODES.get(code or "", (OTHER, None))[1],
         "category": _category(code, direction, derivative),
         "direction": direction,
         "security": _text(node, "securityTitle/value"),
@@ -97,12 +97,12 @@ def _transaction(node: ET.Element, derivative: bool) -> dict:
         "shares_held_after": _number(node, "postTransactionAmounts/sharesOwnedFollowingTransaction/value"),
         # Direct and indirect (trust, spouse, fund) stakes are counted separately in shares_held_after.
         "ownership": {"D": "direct", "I": "indirect"}.get(
-            _text(node, "ownershipNature/directOrIndirectOwnership/value")),
+            _text(node, "ownershipNature/directOrIndirectOwnership/value") or ""),
     }
 
 
 def _category(code: str | None, direction: str | None, derivative: bool) -> str:
-    category = CODES.get(code, (OTHER, None))[0]
+    category = CODES.get(code or "", (OTHER, None))[0]
     if category in (OPEN_MARKET_BUY, OPEN_MARKET_SELL):
         # Buying a put is a bet against the stock, so an option trade is never counted as a buy or sell of
         # shares. Nor is a row whose code and acquired/disposed flag contradict each other.

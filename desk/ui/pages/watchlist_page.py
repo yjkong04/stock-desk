@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from typing import TypeGuard
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -38,7 +39,7 @@ def fundamentals_rows(fundamentals: dict) -> list[tuple[str, str, str]]:
     return rows
 
 
-def _is_number(x) -> bool:
+def _is_number(x) -> TypeGuard[int | float]:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 

@@ -6,7 +6,7 @@ from desk.fetch import form4
 CIK = 320193
 
 
-def txn(code="S", ad="D", shares="1000", price="50.25", held="9000", day="2026-11-19", derivative=False,
+def txn(code="S", ad="D", shares="1000", price: str | None = "50.25", held="9000", day="2026-11-19", derivative=False,
         title="Common Stock"):
     kind = "derivativeTransaction" if derivative else "nonDerivativeTransaction"
     price_xml = f"<value>{price}</value>" if price is not None else '<footnoteId id="F1"/>'
