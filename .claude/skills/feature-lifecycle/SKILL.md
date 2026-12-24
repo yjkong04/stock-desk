@@ -33,7 +33,10 @@ do the implementation work inside steps 3–5.
    agents' combined output.
 6. **Integration** — the orchestrator resolves conflicts, integrates changes, and runs the full
    test suite (`pytest -q`). Never assume individually-successful agents produce a working
-   combined application — verify the integrated whole.
+   combined application — verify the integrated whole. If a user could see any part of the change,
+   `dashboard-verifier` must then open the integrated dashboard in a browser and report PASS. Its job
+   doesn't overlap step 5: `qa-reviewer` judges the code, `dashboard-verifier` judges the running app.
+   A FAIL goes back to step 4, and BLOCKED is not a PASS.
 7. **Human review and commit** — Yejin inspects the implementation; the orchestrator commits only
    after that review, following Conventional Commits (see CLAUDE.md). Subagents don't commit
    independently — fragmented history creates conflicting commits.

@@ -25,6 +25,9 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   (155/155) as of this commit.
 - [x] **Agentic development infrastructure** (this change): `.claude/agents/*.md` role
   definitions, `docs/` structure, Git conventions.
+- [x] **Browser verification**: the `dashboard-verifier` agent uses the running dashboard on made-up data
+  (`scripts/dashboard_check/`), and the `verifier-drill` skill tests it with hidden bugs. Results and open
+  findings: `docs/development/dashboard-verifier.md`.
 - [x] **Automatic checks on GitHub**: `.github/workflows/checks.yml` runs pytest and Pyright on
   pull requests and pushes to `main`, with no secrets. Existing Pyright errors were fixed, and
   `tests/conftest.py` now fails any test that attempts a live `requests` or yfinance call.

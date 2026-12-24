@@ -61,6 +61,9 @@ stock-desk/
 │   ├── desk.db                 # SQLite database (gitignored)
 │   └── raw/<date>/              # Nightly snapshots of what the LLM saw (gitignored)
 │
+├── scripts/dashboard_check/     # Opens a throwaway copy in a browser and checks it on made-up data.
+│                                #   world.py holds the expected figures and never imports desk/
+│
 └── tests/                       # pytest, one file per `desk/` module roughly
 ```
 
