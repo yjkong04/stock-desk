@@ -1,6 +1,7 @@
 """Did the AI's calls (and your filtering of them) beat SPY?"""
 from __future__ import annotations
 
+import math
 from datetime import date
 
 import pandas as pd
@@ -13,26 +14,55 @@ _COLUMNS = ["proposal_id", "ticker", "action", "status", "confidence", "horizon"
             "ticker_return", "spy_return", "excess"]
 
 
+def _return(conn, ticker: str, entry: date, target: date) -> float | None:
+    """Return from the open on `entry` to the close on `target`, for someone holding through any splits:
+    after a 10-for-1 split, one share bought at entry is ten shares at the target price."""
+    bought = db.get_price(conn, ticker, entry, "open")
+    sold = db.get_price(conn, ticker, target, "close")
+    if bought is None or sold is None:
+        return None
+    shares = db.split_factor(db.splits_for(conn, ticker), entry.isoformat(), target.isoformat())
+    return sold * shares / bought - 1
+
+
+def correct_outcomes_for_splits(conn) -> int:
+    """Re-measure stored outcomes of calls whose stock (or SPY) split after the call; returns how many changed.
+
+    An outcome is normally measured once. But one measured before the split was known is simply wrong."""
+    changed = 0
+    for o in conn.execute("SELECT o.*, p.ticker, p.as_of_date FROM outcomes o "
+                          "JOIN proposals p ON p.id = o.proposal_id").fetchall():
+        entry = mc.next_trading_day(date.fromisoformat(o["as_of_date"]))
+        if not any(ex > entry.isoformat() for t in (o["ticker"], config.BENCHMARK) for ex in db.splits_for(conn, t)):
+            continue
+        target = date.fromisoformat(o["measured_on"])
+        r_t, r_s = _return(conn, o["ticker"], entry, target), _return(conn, config.BENCHMARK, entry, target)
+        if r_t is None or r_s is None:
+            continue
+        if math.isclose(r_t, o["ticker_return"], abs_tol=1e-6) and math.isclose(r_s, o["spy_return"], abs_tol=1e-6):
+            continue
+        conn.execute("UPDATE outcomes SET ticker_return=?, spy_return=? WHERE proposal_id=? AND horizon=?",
+                     (r_t, r_s, o["proposal_id"], o["horizon"]))
+        changed += 1
+    conn.commit()
+    return changed
+
+
 def update_outcomes(conn, today: date) -> int:
     added = 0
     for p in conn.execute("SELECT id, ticker, as_of_date FROM proposals").fetchall():
         entry = mc.next_trading_day(date.fromisoformat(p["as_of_date"]))
-        e_t = db.get_price(conn, p["ticker"], entry, "open")
-        e_s = db.get_price(conn, config.BENCHMARK, entry, "open")
-        if e_t is None or e_s is None:
-            continue
         for horizon, n in config.HORIZONS.items():
             target = mc.add_trading_days(entry, n)
             if target > today:
                 continue
             if conn.execute("SELECT 1 FROM outcomes WHERE proposal_id=? AND horizon=?", (p["id"], horizon)).fetchone():
                 continue
-            x_t = db.get_price(conn, p["ticker"], target, "close")
-            x_s = db.get_price(conn, config.BENCHMARK, target, "close")
-            if x_t is None or x_s is None:
+            r_t, r_s = _return(conn, p["ticker"], entry, target), _return(conn, config.BENCHMARK, entry, target)
+            if r_t is None or r_s is None:
                 continue
             conn.execute("INSERT INTO outcomes (proposal_id, horizon, ticker_return, spy_return, measured_on) "
-                         "VALUES (?, ?, ?, ?, ?)", (p["id"], horizon, x_t / e_t - 1, x_s / e_s - 1, target.isoformat()))
+                         "VALUES (?, ?, ?, ?, ?)", (p["id"], horizon, r_t, r_s, target.isoformat()))
             added += 1
     conn.commit()
     return added

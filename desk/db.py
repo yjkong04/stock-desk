@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 from datetime import date, datetime
@@ -44,6 +45,11 @@ CREATE TABLE IF NOT EXISTS fills (
 CREATE TABLE IF NOT EXISTS prices (
   ticker TEXT NOT NULL, date TEXT NOT NULL, open REAL NOT NULL, close REAL NOT NULL,
   adj_close REAL, source TEXT NOT NULL, PRIMARY KEY (ticker, date));
+CREATE TABLE IF NOT EXISTS splits (
+  ticker TEXT NOT NULL, ex_date TEXT NOT NULL, ratio REAL NOT NULL CHECK (ratio > 0),
+  source TEXT NOT NULL, PRIMARY KEY (ticker, ex_date));
+CREATE TABLE IF NOT EXISTS split_checks (
+  ticker TEXT PRIMARY KEY, checked_through TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS equity (
   date TEXT PRIMARY KEY, portfolio_value REAL NOT NULL, cash REAL NOT NULL, spy_value REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS outcomes (
@@ -173,9 +179,17 @@ def get_price(conn, ticker: str, day: date, field: str) -> float | None:
 
 
 def latest_close_on_or_before(conn, ticker: str, day: date) -> float | None:
-    row = conn.execute("SELECT close FROM prices WHERE ticker=? AND date<=? ORDER BY date DESC LIMIT 1",
+    """The last close, per share as shares exist on `day` (an older close is restated for later splits)."""
+    row = conn.execute("SELECT date, close FROM prices WHERE ticker=? AND date<=? ORDER BY date DESC LIMIT 1",
                        (ticker, day.isoformat())).fetchone()
-    return None if row is None else float(row[0])
+    if row is None:
+        return None
+    return float(row["close"]) / split_factor(splits_for(conn, ticker), row["date"], day.isoformat())
+
+
+def first_price_date(conn, ticker: str) -> date | None:
+    row = conn.execute("SELECT MIN(date) FROM prices WHERE ticker=?", (ticker,)).fetchone()
+    return None if row[0] is None else date.fromisoformat(row[0])
 
 
 def last_price_date(conn, ticker: str) -> date | None:
@@ -184,9 +198,62 @@ def last_price_date(conn, ticker: str) -> date | None:
 
 
 def recent_closes(conn, ticker: str, day: date, n: int) -> list[dict]:
+    """The last n closes, all per share as shares exist on `day`, so a split doesn't look like a crash."""
+    splits = splits_for(conn, ticker)
     rows = conn.execute("SELECT date, close FROM prices WHERE ticker=? AND date<=? ORDER BY date DESC LIMIT ?",
                         (ticker, day.isoformat(), n)).fetchall()
-    return [{"date": r["date"], "close": float(r["close"])} for r in reversed(rows)]
+    return [{"date": r["date"], "close": float(r["close"]) / split_factor(splits, r["date"], day.isoformat())}
+            for r in reversed(rows)]
+
+
+# --- splits ---------------------------------------------------------------
+def splits_for(conn, ticker: str) -> dict[str, float]:
+    """Ex-date (ISO) -> new shares per old share: 10.0 for a 10-for-1 split, 0.05 for a 1-for-20 reverse split."""
+    rows = conn.execute("SELECT ex_date, ratio FROM splits WHERE ticker=? ORDER BY ex_date", (ticker,))
+    return {r["ex_date"]: r["ratio"] for r in rows}
+
+
+def split_factor(splits: dict[str, float], after: str, through: str) -> float:
+    """How many shares one share held at the end of `after` has become by `through` (ISO dates).
+
+    A split takes effect before the open on its ex-date, so prices and fills on that date are
+    already in new shares."""
+    return math.prod(ratio for ex_date, ratio in splits.items() if after < ex_date <= through)
+
+
+def save_split(conn, ticker: str, ex_date: str, ratio: float, source: str) -> None:
+    """Doesn't commit: the caller saves the split together with the prices it explains."""
+    conn.execute("INSERT INTO splits (ticker, ex_date, ratio, source) VALUES (?, ?, ?, ?) "
+                 "ON CONFLICT(ticker, ex_date) DO UPDATE SET ratio=excluded.ratio, source=excluded.source",
+                 (ticker, ex_date, ratio, source))
+
+
+def delete_split(conn, ticker: str, ex_date: str) -> None:
+    """Doesn't commit either."""
+    conn.execute("DELETE FROM splits WHERE ticker=? AND ex_date=?", (ticker, ex_date))
+
+
+def split_checked_through(conn, ticker: str) -> date | None:
+    """Prices up to this day are known to be stored as traded. None: never checked (e.g. an older database)."""
+    row = conn.execute("SELECT checked_through FROM split_checks WHERE ticker=?", (ticker,)).fetchone()
+    return None if row is None else date.fromisoformat(row[0])
+
+
+def set_split_checked(conn, ticker: str, day: date) -> None:
+    """Doesn't commit, for the same reason as save_split."""
+    conn.execute("INSERT INTO split_checks (ticker, checked_through) VALUES (?, ?) "
+                 "ON CONFLICT(ticker) DO UPDATE SET checked_through=excluded.checked_through",
+                 (ticker, day.isoformat()))
+
+
+def clear_split_checked(conn, ticker: str) -> None:
+    """Makes the next run fetch this ticker's whole stored history again. Doesn't commit either."""
+    conn.execute("DELETE FROM split_checks WHERE ticker=?", (ticker,))
+
+
+def proposal_tickers_never_split_checked(conn) -> list[str]:
+    return [r["ticker"] for r in conn.execute(
+        "SELECT DISTINCT ticker FROM proposals WHERE ticker NOT IN (SELECT ticker FROM split_checks)")]
 
 
 # --- runs -----------------------------------------------------------------

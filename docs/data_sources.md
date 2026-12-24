@@ -13,8 +13,13 @@ complete" by default.
   undocumented endpoints, not a stable public API. It has broken before when Yahoo changed the
   endpoint, and could again.
 - **Coverage**: broad US-equity daily OHLC history, plus `Adj Close` (dividend/split-adjusted).
-- **Used for**: `desk/fetch/prices.py::fetch_yfinance` — both unadjusted (`open`/`close`, for the
-  paper-trading ledger) and adjusted (`adj_close`, for research) prices come from the same call.
+- **Used for**: `desk/fetch/prices.py::fetch_yfinance` — open/close (for the paper-trading ledger),
+  adjusted close (`adj_close`, for research) and stock splits come from the same call.
+- **`Close` is not unadjusted**: even with `auto_adjust=False`, Yahoo restates past open/close prices
+  for later splits (only dividends are left out). `desk/splits.py` undoes that before storing. Yahoo can
+  also list a split late, or list one without restating prices; see `docs/decisions/0008-stock-splits.md`.
+- **Spin-offs**: Yahoo may list a spin-off as an odd-ratio split. The ledger treats it like any split,
+  which roughly amounts to reinvesting the spun-off value in the parent.
 - **Known limitation**: no SLA; reliability risk is the main reason a fallback exists (below).
   Fundamentals/company-info coverage via `yfinance.Ticker().info` is inconsistent across tickers:
   some fields (sector, industry, market cap, business summary) are frequently missing or absent
@@ -33,6 +38,8 @@ complete" by default.
 - **Rate limit**: unspecified; used only for tickers yfinance failed to return.
 - **Coverage**: daily OHLC via CSV download; **no adjusted-close column** — `adj_close` is always
   `NULL` for Stooq-sourced rows (see `docs/decisions/0002-adjusted-close-schema.md`).
+- **Splits**: prices are split-adjusted, but the split itself isn't reported. Splits already known from
+  Yahoo are undone; an unknown one is caught by comparing with stored prices.
 - **Used for**: `desk/fetch/prices.py::fetch_stooq`, only as a per-ticker fallback when yfinance
   doesn't return that ticker.
 

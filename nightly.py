@@ -9,8 +9,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo
 
-from desk import analyst, clock, config, db, lock, portfolio, power, scorecard, signals, snapshot
+from desk import analyst, clock, config, db, lock, portfolio, power, scorecard, signals, snapshot, splits
 from desk import market_calendar as mc
 from desk import notify as notify_mod
 from desk.fetch import bundle, macro, news, prices
@@ -79,24 +80,36 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
             notes: list[str] = []
 
             # 1. Prices: long history for new tickers; for the rest, from the day after the last stored price
-            #    (so a gap gets backfilled), with at least a 10-day overlap.
-            universe = sorted(set(watch) | set(portfolio.positions(conn)) | {config.BENCHMARK}
+            #    (so a gap gets backfilled), with at least a 10-day overlap. Tickers never checked for splits
+            #    (all of them, the first time an older database gets here) are fetched again from their first
+            #    stored day, so that every stored price ends up as traded (see desk/splits.py).
+            past_calls = set(db.proposal_tickers_never_split_checked(conn))
+            current = sorted(set(watch) | set(portfolio.positions(conn)) | {config.BENCHMARK}
                               | set(db.tickers_needing_outcomes(conn)))
+            universe = sorted(set(current) | past_calls)
+            # Ask up to today: a split effective this morning has already changed the prices of `day`.
+            until = max(day, now.astimezone(ZoneInfo(config.MARKET_TZ)).date())
             by_start: dict = {}
             for t in universe:
                 last = db.last_price_date(conn, t)
                 start = (day - timedelta(days=config.PRICE_HISTORY_DAYS) if last is None
                          else min(last + timedelta(days=1), day - timedelta(days=10)))
+                if last is not None:
+                    checked = db.split_checked_through(conn, t)
+                    since = (db.first_price_date(conn, t) or last) if checked is None else checked - timedelta(days=10)
+                    start = min(start, since)
                 by_start.setdefault(start, []).append(t)
             rows, failed = [], []
             for start in sorted(by_start):
-                r, f = deps.fetch_prices(by_start[start], start, day)
+                r, f = deps.fetch_prices(by_start[start], start, until)
                 rows += r
                 failed += f
-            db.upsert_prices(conn, rows)
+            notes += splits.store_prices(conn, rows, day)
             snapshot.save(raw_dir, day, "prices", rows)
-            if failed:
-                notes.append(f"No prices for: {', '.join(failed)}")
+            # A past call's ticker that can't be fetched any more (delisted, say) isn't worth a nightly warning.
+            missing = [t for t in failed if t in current]
+            if missing:
+                notes.append(f"No prices for: {', '.join(missing)}")
             no_price_today = set(failed) | {t for t in universe if db.get_price(conn, t, day, "close") is None}
 
             def mark() -> None:
@@ -106,10 +119,18 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
                 else:
                     portfolio.mark_to_market(conn, day)
 
+            def correct_for_splits() -> None:
+                n_days = portfolio.correct_equity_for_splits(conn)
+                n_calls = scorecard.correct_outcomes_for_splits(conn)
+                if n_days or n_calls:
+                    notes.append(f"Recalculated for stock splits: {_plural(n_days, 'daily value')}, "
+                                 f"{_plural(n_calls, 'call score')}")
+
             # 2. Ledger upkeep. Each step is independent; one failing doesn't stop the others.
             for label, step in (
                 ("Fills", lambda: portfolio.fill_approved(conn, day)),
                 ("Expiry", lambda: portfolio.expire_pending(conn, day)),
+                ("Split corrections", correct_for_splits),
                 ("Mark-to-market", mark),
                 ("Scorecard", lambda: scorecard.update_outcomes(conn, day)),
             ):
@@ -148,7 +169,7 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
                     else:
                         td.missing.append("quant signals (not enough price history yet)")
                     snapshot.save(raw_dir, day, f"ticker_{t}", {"data": td.data, "missing": td.missing})
-                    state = portfolio.state_at(conn, portfolio.held_prices(conn, day))
+                    state = portfolio.state_at(conn, portfolio.held_prices(conn, day), day)
                     pv = state.portfolio_value
                     port = {"cash_pct": round(state.cash / pv, 4) if pv else 0.0,
                             "position_pct": round(state.holdings_value.get(t, 0.0) / pv, 4) if pv else 0.0,

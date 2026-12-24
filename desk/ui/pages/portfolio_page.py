@@ -6,9 +6,9 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from desk import db, metrics, portfolio
+from desk import db, metrics, portfolio, splits
 from desk.ui import charts
-from desk.ui.components import card, fmt_money, fmt_pct, fmt_signed_money, show, stat, tone
+from desk.ui.components import card, esc, fmt_money, fmt_pct, fmt_signed_money, show, stat, tone
 
 
 def _settings(conn) -> None:
@@ -23,6 +23,13 @@ def _settings(conn) -> None:
         if not has_fills and st.button("Save starting capital"):
             portfolio.set_starting_capital(conn, amount)
             st.rerun()
+
+
+def _splits_since_trading(conn) -> list[tuple[str, str]]:
+    """Splits that make an earlier trade's share count differ from today's."""
+    first = conn.execute("SELECT ticker, MIN(filled_on) AS d FROM fills GROUP BY ticker ORDER BY ticker").fetchall()
+    return [(ex, f"{r['ticker']} split {splits.describe(ratio)}") for r in first
+            for ex, ratio in db.splits_for(conn, r["ticker"]).items() if ex > r["d"]]
 
 
 def render(conn, now: datetime) -> None:
@@ -54,7 +61,9 @@ def render(conn, now: datetime) -> None:
                                    label_visibility="collapsed") or "3M"
         st.altair_chart(charts.equity_chart(charts.filter_range(eq, rng)), use_container_width=True)
 
-    pos = portfolio.positions(conn)
+    as_of = pd.Timestamp(last["date"]).date()
+    pos = portfolio.positions(conn, as_of)
+    cost = portfolio.cost_basis(conn, as_of)
     with card("pf-positions"):
         show('<p class="sd-card-title">Positions</p>')
         if not pos:
@@ -62,10 +71,10 @@ def render(conn, now: datetime) -> None:
         else:
             rows = []
             for t, sh in sorted(pos.items()):
-                px = db.latest_close_on_or_before(conn, t, pd.Timestamp(last["date"]).date()) or 0.0
-                rows.append({"Ticker": t, "Shares": round(sh, 4), "Last close": fmt_money(px),
+                px = db.latest_close_on_or_before(conn, t, as_of) or 0.0
+                rows.append({"Ticker": t, "Shares": round(sh, 4), "Average cost": fmt_money(cost.get(t, 0.0) / sh), "Last close": fmt_money(px),
                              "Value": fmt_money(sh * px), "Share of portfolio": f"{sh * px / last['portfolio_value']:.1%}"})
-            rows.append({"Ticker": "Cash", "Shares": None, "Last close": None, "Value": fmt_money(last["cash"]),
+            rows.append({"Ticker": "Cash", "Shares": None, "Average cost": None, "Last close": None, "Value": fmt_money(last["cash"]),
                          "Share of portfolio": f"{last['cash'] / last['portfolio_value']:.1%}"})
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
@@ -77,4 +86,7 @@ def render(conn, now: datetime) -> None:
             fills["Side"] = fills["Side"].str.capitalize()
             fills["Price"] = fills["Price"].map(fmt_money)
             st.dataframe(fills, hide_index=True, use_container_width=True)
+            for ex_date, text in _splits_since_trading(conn):
+                show(f'<p class="sd-muted">{esc(text)} on {ex_date}. Trades before that date are listed as they '
+                     'happened, in old shares; Positions counts today’s shares.</p>')
     _settings(conn)
