@@ -21,6 +21,7 @@ from collections.abc import Sequence
 
 from desk import config, signals
 
+RELATIVE_RETURN_DAYS = 21  # the look-back of relative_return_21d_vs_benchmark
 MIN_HISTORY_DAYS = 20  # signals.compute()'s own minimum; rows below this simply can't score.
 
 
@@ -68,15 +69,18 @@ def feature_label_rows(
         if bench_start is None or bench_end is None or not bench_start:
             continue
 
-        features = signals.compute(closes[: t + 1], [
-            bench_close_by_date[d] for d in dates[: t + 1] if d in bench_close_by_date
-        ])
+        # signals.compute pairs the two series by position, so the benchmark window has to cover exactly the
+        # ticker's own last 22 dates. With a date missing, leave the relative return out instead of shifting it.
+        bench_window = [bench_close_by_date.get(d) for d in dates[max(0, t - RELATIVE_RETURN_DAYS): t + 1]]
+        aligned = [c for c in bench_window if c is not None]
+        features = signals.compute(closes[: t + 1], aligned if len(aligned) == len(bench_window) else None)
         if features is None:
             continue
 
         rows.append({
             "ticker": ticker,
             "date": dates[t],
+            "label_end_date": dates[t + horizon],  # the label isn't known before this day's close
             **features,
             "label_excess_return": ticker_fwd - (bench_end / bench_start - 1),
         })

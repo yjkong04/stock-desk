@@ -94,9 +94,9 @@ def test_ridge_and_baseline_both_satisfy_walk_forward_evaluate_interface():
     for d in range(1, 13):
         date = f"2026-01-{d:02d}"
         rows.append({**_row(momentum_21d=0.01 * d, label_excess_return=0.02 * d),
-                     "date": date, "ticker": "AAPL"})
+                     "date": date, "label_end_date": date, "ticker": "AAPL"})
         rows.append({**_row(momentum_21d=-0.01 * d, label_excess_return=-0.02 * d),
-                     "date": date, "ticker": "MSFT"})
+                     "date": date, "label_end_date": date, "ticker": "MSFT"})
 
     baseline_result = evaluation.walk_forward_evaluate(rows, training.baseline_predict_fn, n_folds=3)
     linear_result = evaluation.walk_forward_evaluate(rows, training.linear_predict_fn, n_folds=3)
@@ -138,9 +138,9 @@ def test_compare_to_baseline_detects_a_model_that_is_strictly_worse():
     for d in range(1, 13):
         date = f"2026-01-{d:02d}"
         rows.append({**_row(momentum_21d=((-1) ** d) * 0.01, label_excess_return=0.03),
-                     "date": date, "ticker": "AAPL"})
+                     "date": date, "label_end_date": date, "ticker": "AAPL"})
         rows.append({**_row(momentum_21d=((-1) ** (d + 1)) * 0.01, label_excess_return=0.03),
-                     "date": date, "ticker": "MSFT"})
+                     "date": date, "label_end_date": date, "ticker": "MSFT"})
 
     comparison = training.compare_to_baseline(rows, n_folds=3)
     assert comparison["baseline"]["pooled"]["mae"] == pytest.approx(0.0, abs=1e-9)

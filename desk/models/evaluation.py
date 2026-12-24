@@ -153,9 +153,14 @@ def walk_forward_evaluate(
     predict_fn: Callable[[list[dict], list[dict]], list[dict]],
     n_folds: int,
     date_key: str = "date",
+    label_end_key: str = "label_end_date",
 ) -> dict:
     """Run `predict_fn(train_rows, test_rows)` across `n_folds` walk-forward splits of `rows` and
     score each fold's test predictions with `evaluate`.
+
+    A row's label is a return that ends `horizon` days after its date. Near the end of the training
+    window that is inside the test period, so those rows are left out of training: when the test
+    period began, their outcome wasn't known yet. Every row must say when its label ends.
 
     `n_folds_run` may be less than `n_folds_requested` (0, in the worst case) if `rows` doesn't
     span enough distinct dates -- always surfaced explicitly rather than silently returning fewer
@@ -167,11 +172,11 @@ def walk_forward_evaluate(
     folds = []
     for train_dates, test_dates in splits:
         train_set, test_set = set(train_dates), set(test_dates)
-        train_rows = [r for r in rows if r[date_key] in train_set]
+        train_rows = [r for r in rows if r[date_key] in train_set and r[label_end_key] < test_dates[0]]
         test_rows = [r for r in rows if r[date_key] in test_set]
         predicted_test_rows = predict_fn(train_rows, test_rows)
         folds.append({
-            "train_dates": train_dates,
+            "train_dates": sorted({r[date_key] for r in train_rows}),
             "test_dates": test_dates,
             "metrics": evaluate(predicted_test_rows, date_key=date_key),
         })

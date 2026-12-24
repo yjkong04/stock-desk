@@ -124,6 +124,9 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   both models score fewer rows early on because `momentum_63d` needs 63 days of history this
   dataset doesn't have yet for the earliest folds. This is a documented negative result, not a
   bug.
+- [x] **Label leak fixed** (2026-12-24): those numbers were trained partly on returns that ended inside the test
+  period. Corrected and re-run on 132 trading days; neither model beats the baseline. See
+  `docs/modeling_methodology.md`.
 - [x] **`desk/ui/pages/model_performance_page.py`** (new "Model Performance" tab): shows the
   walk-forward comparison (baseline, linear, Ridge) above, live against the real database, with
   explicit coverage/fold caveats. Deliberately **not** a Predictions page/tab — since neither
