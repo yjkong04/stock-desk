@@ -14,7 +14,9 @@ if not guard.is_local_address(st.get_option("server.address")):
 theme.inject()
 
 
-@st.cache_resource
+# One connection per browser session. Two windows sharing one can read each other's half-finished queries, which
+# showed up as wrong point totals and crashes.
+@st.cache_resource(scope="session", on_release=lambda conn: conn.close())
 def get_conn(path: str):
     return db.connect(path, check_same_thread=False)
 

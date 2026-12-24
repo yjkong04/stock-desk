@@ -152,3 +152,29 @@ def test_switching_tabs_keeps_unsaved_notes_and_filters(tmp_path, monkeypatch):
     assert at.slider(key="screen-net_margin").value == (15.0, 30.0)
     go("Watchlist")
     assert at.selectbox(key="watch-detail").value == "BBB"
+
+
+def test_each_browser_session_gets_its_own_database_connection(tmp_path, monkeypatch):
+    from streamlit.testing.v1.local_script_runner import LocalScriptRunner
+
+    from desk import db
+
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "desk.db")
+    # AppTest gives every app the same session id, so name the sessions here.
+    session = {"id": "window 1"}
+    init = LocalScriptRunner.__init__
+
+    def init_with_session(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        self._session_id = session["id"]
+
+    monkeypatch.setattr(LocalScriptRunner, "__init__", init_with_session)
+    opened = []
+    real = db.connect
+    monkeypatch.setattr(db, "connect", lambda *a, **k: opened.append(real(*a, **k)) or opened[-1])
+    first = open_app()
+    first.run()
+    assert len(opened) == 1
+    session["id"] = "window 2"
+    open_app()
+    assert len(opened) == 2
