@@ -53,7 +53,7 @@ def render(conn, now: datetime) -> None:
     tickers = [t for t in db.active_watchlist(conn) if t != config.BENCHMARK]
     if not tickers:
         with card("model-perf-empty"):
-            show('<p class="sd-muted">No watchlist tickers yet -- add some on the Watchlist tab first.</p>')
+            show('<p class="sd-muted">No watchlist tickers yet -- add some on the Watchlist page first.</p>')
         return
 
     horizon = config.HORIZONS[HORIZON_KEY]
@@ -95,7 +95,7 @@ def render(conn, now: datetime) -> None:
         _metrics_row("Ridge regression (price features)", comparison["ridge"]["pooled"]),
     ])
     with card("model-perf-table"):
-        st.dataframe(table, hide_index=True, use_container_width=True, column_config={
+        st.dataframe(table, hide_index=True, width="stretch", column_config={
             "MAE": st.column_config.Column(help=GLOSSARY["mae"]),
             "RMSE": st.column_config.Column(help=GLOSSARY["rmse"]),
             "Directional accuracy": st.column_config.Column(help=GLOSSARY["directional_accuracy"]),

@@ -93,7 +93,7 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   from grants, exercises and tax withholding. Tested on synthetic XML only, not yet against live SEC filings.
 
 - [x] **Game-style dashboard**: Play, Practice and a leaderboard on top of the existing approve/reject
-  loop, with a new visual style and tabs that only render when open. No database change. Tests:
+  loop, with its own visual style, four main pages and the rest under More. No database change. Tests:
   `tests/test_game.py`, `tests/test_practice.py`, `tests/test_play_page.py`. See
   `docs/development/game-dashboard.md`.
 

@@ -138,3 +138,15 @@ def test_matchup_starts_both_lines_at_100_and_needs_shared_days(conn):
     assert rows[0]["stock"] == rows[0]["spy"] == 100
     assert rows[1]["stock"] == pytest.approx(110) and rows[1]["spy"] == pytest.approx(101)
     assert game.matchup(conn, "ZZZ", b) == []
+
+
+def test_points_over_time_ends_at_the_leaderboard_totals():
+    import pandas as pd
+
+    picks = pd.DataFrame({"horizon": ["1w", "1w", "1m"], "measured_on": ["2026-12-01", "2026-12-01", "2026-12-20"],
+                          "excess": [0.1, -0.1, 0.2], "backed": [True, True, False], "correct": [True, False, False],
+                          "points": [10, -10, -20]})
+    runs = game.points_over_time(picks)
+    assert runs["You"].tolist() == [0, -20] and runs["Backs every AI call"].tolist() == [0, 20]
+    totals = {r["name"]: r["points"] for r in game.leaderboard(picks)}
+    assert totals["You"] == -20 and totals["Backs every AI call"] == 20

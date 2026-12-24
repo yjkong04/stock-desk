@@ -1,11 +1,10 @@
 """Holdings (private). Local calculations only: no AI, no network, nothing saved."""
 from __future__ import annotations
 
-import pandas as pd
 import streamlit as st
 
 from desk import config, holdings
-from desk.ui.components import card, esc, fmt_money, show, stat
+from desk.ui.components import card, esc, fact_row, fmt_money, option_row, show
 
 
 def render() -> None:
@@ -27,20 +26,16 @@ def render() -> None:
     if total <= 0:
         show('<p class="sd-muted">The export has no positions with a positive value.</p>')
         return
-    c1, c2, c3 = st.columns(3)
-    with c1, card("h-total"):
-        show(stat("Total", fmt_money(total, cents=False), f"From {h.source_name}"))
-    with c2, card("h-cash"):
-        show(stat("In cash", f"{h.value_of('cash') / total:.0%}", fmt_money(h.value_of("cash"), cents=False)))
-    with c3, card("h-top5"):
-        show(stat("Top 5 holdings", f"{h.share_of_top(5):.0%}", "of the total, excluding cash"))
-
-    with card("h-positions"):
-        show('<p class="sd-card-title">Positions</p>')
-        rows = [{"Symbol": p.symbol, "Description": p.description, "Kind": p.kind.capitalize(),
-                 "Value": fmt_money(p.value), "Share": f"{p.value / total:.1%}"}
-                for p in sorted(h.positions, key=lambda p: -p.value)]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    main, side = st.columns([2.36, 1], gap="large")
+    with side, card("h-summary"):
+        show('<p class="sd-card-title">Summary</p>'
+             + fact_row("Total", fmt_money(total, cents=False), f"From {h.source_name}")
+             + fact_row("In cash", f"{h.value_of('cash') / total:.0%}", value_sub=fmt_money(h.value_of("cash"), cents=False))
+             + fact_row("Top 5 holdings", f"{h.share_of_top(5):.0%}", "of the total, excluding cash"))
+    with main:
+        show(f'<p class="sd-cols">Positions ({len(h.positions)})</p>'
+             + "".join(option_row(p.symbol, f"{p.description}, {p.kind}", p.value / total, fmt_money(p.value))
+                       for p in sorted(h.positions, key=lambda p: -p.value)))
 
     ratios = holdings.load_expense_ratios(config.EXPENSE_RATIOS_PATH)
     flags = holdings.fee_flags(h, ratios)

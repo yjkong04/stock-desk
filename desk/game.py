@@ -111,6 +111,14 @@ def leaderboard(picks: pd.DataFrame) -> list[dict]:
     return sorted(rows, key=lambda r: (-r["points"], r["name"] != "You"))
 
 
+def points_over_time(picks: pd.DataFrame) -> pd.DataFrame:
+    """Your running total beside the total for backing every AI call, one row per day with a result."""
+    worth = picks["horizon"].map(POINTS)
+    daily = pd.DataFrame({"date": picks["measured_on"], "You": picks["points"],
+                          "Backs every AI call": worth.where(picks["excess"] > 0, -worth)})
+    return daily.groupby("date").sum().cumsum().reset_index()
+
+
 def ai_record(outcomes: pd.DataFrame, confidence: str, horizon: str = "1w") -> Record:
     """The AI's past calls at this confidence, including ones you rejected or let expire."""
     d = outcomes[(outcomes["horizon"] == horizon) & (outcomes["confidence"] == confidence)]

@@ -25,8 +25,8 @@ API keys.
 - A Streamlit dashboard (bound to `127.0.0.1` only) turns this into a game:
   each AI call is a Yes/No question ("Will NVDA beat SPY?"), your answers earn or lose points once
   the real result is in, and a leaderboard ranks you against backing every AI call. Practice rounds
-  use the price history already stored on your Mac. Portfolio, watchlist, research, screening and
-  the run log each have their own tab.
+  use the price history already stored on your Mac. The portfolio has its own page, and
+  watchlist, research, screening, holdings, models and the run log are under More.
 
 ## Requirements
 
@@ -117,7 +117,7 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
         ├─► hard rules in code: position cap, no shorting, no leverage, cited sources must be real
         ▼
    data/desk.db  ◄──── app.py (Streamlit, 127.0.0.1 only): reads everything, writes only your decisions
-                          └─ Holdings tab: reads your brokerage CSV export at view time; never stored or sent
+                          └─ Holdings page: reads your brokerage CSV export at view time; never stored or sent
 ```
 
 - **The nightly job does the work but decides nothing.** Claude suggests trades. Code enforces the rules and rejects any proposal that cites a source the job didn't fetch. If one ticker fails, the others still run, and the 10am retry redoes only the failed tickers.
@@ -154,7 +154,7 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 
 | What | How |
 |---|---|
-| Check last night's run | Run log tab, or `tail data/logs/nightly.log data/logs/nightly.err.log` |
+| Check last night's run | Run log page (under More), or `tail data/logs/nightly.log data/logs/nightly.err.log` |
 | Keep the schedule running (macOS) | Leave the Mac plugged in with the lid open, and run `sudo pmset repeat wakeorpoweron MTWRFSU 23:55:00` once so it wakes before midnight. The job keeps the Mac awake while it runs, but it can't stop the sleep that closing the lid causes |
 | Refresh Holdings | Drop a new brokerage positions export (CSV) into the directory set by `DESK_FIDELITY_DIR` (default `~/Documents/Finance/fidelity`) |
 | Fund fees on Holdings | Add rows to `data/expense_ratios.csv` (`ticker,expense_ratio_pct`) |
@@ -219,5 +219,5 @@ otherwise only live in a chat transcript.
   same codes for open-market and private trades, so the two can't be told apart.
 - Free news gives headlines and short summaries, not full articles.
 - The scheduled run needs your machine awake until it finishes (about 20 minutes for 20 tickers). If the Mac sleeps
-  partway, the tickers it was analyzing can fail. Missed nights show as "Missed" on the Play tab.
+  partway, the tickers it was analyzing can fail. Missed nights show as "Missed" on the Play page.
 - The launchd scheduling scripts are macOS-only; on other platforms, run `nightly.py` on your own schedule (e.g. cron).

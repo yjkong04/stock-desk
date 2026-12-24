@@ -276,3 +276,54 @@ def test_requests_are_spaced_out(monkeypatch):
     monkeypatch.setattr(edgar.time, "sleep", sleep)
     _insider(_form4_session(FakeResponse(text=doc(txn()))))
     assert sleeps == pytest.approx([0.2, 0.2])  # 3 requests, 2 gaps
+
+
+def test_trailing_year_adds_four_quarters_when_all_are_flow():
+    quarters = [_flow(9, "2025-07-01", "2025-09-30"), _flow(10, "2025-10-01", "2025-12-31"),
+                _flow(20, "2026-01-01", "2026-03-31"), _flow(30, "2026-04-01", "2026-06-30"),
+                _flow(40, "2026-07-01", "2026-09-30")]
+    year = edgar.trailing_year({"revenue": quarters})["revenue"]
+    assert (year["value"], year["start"], year["period_end"]) == (100, "2025-10-01", "2026-09-30")
+
+
+def test_trailing_year_fills_the_unfiled_fourth_quarter_from_the_full_year():
+    """2025 was 10+20+30+40 = 100, but the 40 is only inside the full year. Three quarters of 2026 follow:
+    100 + (11+22+33) - (10+20+30) = 106."""
+    periods = [_flow(10, "2025-01-01", "2025-03-31"), _flow(20, "2025-04-01", "2025-06-30"),
+               _flow(30, "2025-07-01", "2025-09-30"), _flow(100, "2025-01-01", "2025-12-31"),
+               _flow(11, "2026-01-01", "2026-03-31"), _flow(22, "2026-04-01", "2026-06-30"),
+               _flow(33, "2026-07-01", "2026-09-30")]
+    assert edgar.trailing_year({"revenue": periods})["revenue"]["value"] == 106
+
+
+def test_trailing_year_handles_year_to_date_cash_flow():
+    """10-Qs report cash flow since the start of the year: 100 + 66 - 60 = 106."""
+    periods = [_flow(10, "2025-01-01", "2025-03-31"), _flow(30, "2025-01-01", "2025-06-30"),
+               _flow(60, "2025-01-01", "2025-09-30"), _flow(100, "2025-01-01", "2025-12-31"),
+               _flow(11, "2026-01-01", "2026-03-31"), _flow(33, "2026-01-01", "2026-06-30"),
+               _flow(66, "2026-01-01", "2026-09-30")]
+    assert edgar.trailing_year({"operating_cash_flow": periods})["operating_cash_flow"]["value"] == 106
+
+
+def test_trailing_year_right_after_the_annual_report_is_the_full_year():
+    periods = [_flow(30, "2025-07-01", "2025-09-30"), _flow(100, "2025-01-01", "2025-12-31")]
+    assert edgar.trailing_year({"revenue": periods})["revenue"]["value"] == 100
+
+
+def test_trailing_year_accepts_52_and_53_week_years():
+    periods = [_flow(25, "2024-09-29", "2024-12-28"), _flow(100, "2024-09-29", "2025-09-27"),
+               _flow(28, "2025-09-28", "2025-12-27")]
+    assert edgar.trailing_year({"revenue": periods})["revenue"]["value"] == 103
+
+
+def test_trailing_year_never_guesses():
+    gap = [_flow(10, "2025-01-01", "2025-03-31"), _flow(40, "2026-07-01", "2026-09-30")]
+    no_comparison = [_flow(100, "2025-01-01", "2025-12-31"), _flow(11, "2026-01-01", "2026-03-31")]
+    balance_sheet = [{"value": 5, "start": None, "period_end": "2026-09-30", "form": "10-Q", "tag": "x"}]
+    assert edgar.trailing_year({"a": gap, "b": no_comparison, "c": balance_sheet, "d": []}) == {}
+
+
+def test_trailing_year_stops_at_a_gap_before_a_few_days_long_period():
+    """A company can report a stub period of a few days, for example around a merger."""
+    periods = [_flow(30, "2025-01-01", "2025-03-31"), _flow(1, "2025-12-27", "2025-12-31")]
+    assert edgar.trailing_year({"revenue": periods}) == {}
