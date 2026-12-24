@@ -5,6 +5,8 @@ from datetime import date
 
 import requests
 
+from desk.fetch.http import HttpGetter
+
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
@@ -30,7 +32,7 @@ class EdgarError(RuntimeError):
 
 
 class Edgar:
-    def __init__(self, user_agent: str, session=requests):
+    def __init__(self, user_agent: str, session: HttpGetter = requests):
         if not user_agent:
             raise EdgarError("SEC_USER_AGENT is not set in .env")
         self.headers = {"User-Agent": user_agent}

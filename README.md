@@ -156,7 +156,9 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | Fund fees on Holdings | Add rows to `data/expense_ratios.csv` (`ticker,expense_ratio_pct`) |
 | Claude usage | Roughly one Sonnet call per ticker plus one Opus call per night; trim the watchlist if you hit limits |
 | Turn the schedule off (macOS) | `launchctl bootout gui/$(id -u)/com.stockdesk.nightly && rm ~/Library/LaunchAgents/com.stockdesk.nightly.plist` |
-| Run tests | `uv run pytest -q` |
+| Run tests | `uv run pytest -q` (offline; no API keys needed) |
+| Check types | `uv run pyright` |
+| Checks on GitHub | `.github/workflows/checks.yml` runs both on every pull request and every push to `main` |
 
 ## Agentic development workflow
 

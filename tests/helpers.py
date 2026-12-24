@@ -66,3 +66,13 @@ class FakeSession:
         if url not in self.routes:
             return FakeResponse(status=404)
         return self.routes[url]
+
+
+def fake_research_without_data(monkeypatch) -> None:
+    """For whole-app tests about other tabs: AppTest renders every tab, and the Research tab opens on the
+    first watchlist ticker, which would otherwise fetch its prices and overview live."""
+    from desk.fetch import company
+    from desk.ui.pages import research_page
+
+    monkeypatch.setattr(research_page, "_overview", lambda t: company.overview(t, loader=lambda _: {}))
+    monkeypatch.setattr(research_page, "_price_history", lambda t: [])
