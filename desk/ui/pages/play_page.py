@@ -96,7 +96,6 @@ def _lock_in(conn, proposal_id: int, backed: bool) -> None:
     try:
         portfolio.decide(conn, proposal_id, approve=backed, note=note, now=clock.utcnow())
         st.session_state["play-toast"] = f"{p['ticker']}: {side_label(p['action'], backed)}. Locked in."
-        st.session_state["ticket-side"] = None  # the next call opens undecided
     except ValueError:
         st.session_state["play-toast"] = "This call was already decided."
 
@@ -113,7 +112,7 @@ def caveats_html(p) -> str:
 def _choose(proposal_id: int, side: str) -> None:
     """A Yes or No beside a call opens it: the chart and the ticket switch to that call."""
     st.session_state["play-call"] = proposal_id
-    st.session_state["ticket-side"] = side
+    st.session_state[f"side-{proposal_id}"] = side
 
 
 def _selected(pending: list):
@@ -171,8 +170,11 @@ def _ticket(conn, p, today: date) -> None:
     """The order ticket. Nothing happens until Lock in pick."""
     with st.container(key="ticket"):
         show(f'<p class="sd-muted">{esc(question(p))}</p>')
-        side = st.pills("Your pick", ["Yes", "No"], key="ticket-side", label_visibility="collapsed", width="stretch",
-                        persist_state="session")
+        # Kept per call: when this call is decided in another window, the page moves on to the next one, and a
+        # shared choice would carry over to a stock nobody picked.
+        with st.container(key="ticket-side"):
+            side = st.pills("Your pick", ["Yes", "No"], key=f"side-{p['id']}", label_visibility="collapsed",
+                            width="stretch", persist_state="session")
         if side is None:
             show('<p class="sd-muted">Pick Yes or No to see what is at stake. Looking costs nothing.</p>')
             return
