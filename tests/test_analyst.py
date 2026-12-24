@@ -174,3 +174,47 @@ def test_prompt_says_hold_when_no_citable_sources():
     p = analyst.build_prompt("AAA", {}, {"cash_pct": 1.0, "citable_sources": 0}, [], [])
     assert rule in p.split("<data>")[0] and '"hold"' in p.split("<data>")[0].split(rule)[1].splitlines()[0]
     assert rule not in analyst.build_prompt("AAA", {}, {"cash_pct": 1.0, "citable_sources": 3}, [], [])
+
+
+# Error texts copied from real failed nightly runs.
+DROPPED = "API Error: Connection closed mid-response. The response above may be incomplete."
+OFFLINE = "API Error: Unable to connect to API (ENOTFOUND)"
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    seen = []
+    monkeypatch.setattr(analyst.time, "sleep", seen.append)
+    return seen
+
+
+@pytest.mark.parametrize("failure", [
+    cli(is_error=True, result=DROPPED),
+    cli(is_error=True, result=OFFLINE),
+    cli(is_error=True, subtype="error_max_structured_output_retries"),
+])
+def test_transient_failure_is_tried_again(waits, failure):
+    r = Runner(failure, cli(GOOD))
+    assert analyze(r).action == "buy"
+    assert len(r.calls) == 2 and waits == [15]
+
+
+def test_transient_failures_give_up_after_three_tries(waits):
+    r = Runner(*[cli(is_error=True, result=DROPPED)] * 3)
+    with pytest.raises(analyst.ClaudeError, match="mid-response"):
+        analyze(r)
+    assert len(r.calls) == 3 and waits == [15, 60]
+
+
+@pytest.mark.parametrize("limit", ["You've hit your weekly limit · resets 10pm (America/Toronto)",
+                                   "You've hit your session limit · resets 3am (America/Toronto)"])
+def test_usage_limits_are_not_tried_again(waits, limit):
+    r = Runner(cli(is_error=True, result=limit))
+    with pytest.raises(analyst.ClaudeError, match="limit"):
+        analyze(r)
+    assert len(r.calls) == 1 and waits == []
+
+
+def test_digest_is_tried_again_after_a_dropped_connection(waits):
+    r = Runner(cli(is_error=True, result=DROPPED), cli(result="Quiet night."))
+    assert analyst.write_digest({"AAA": "s"}, {}, runner=r) == "Quiet night."
