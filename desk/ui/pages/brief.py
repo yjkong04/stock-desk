@@ -1,14 +1,12 @@
-"""Morning Brief: run status, market context, what's waiting, the overnight digest."""
+"""Parts of the Play page about last night: run status, market context, the overnight digest."""
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-import streamlit as st
-
 from desk import clock, config, db
 from desk import market_calendar as mc
-from desk.ui.components import card, esc, esc_block, fmt_date, fmt_pct, fmt_time, show, stat, status_dot, tone
+from desk.ui.components import card, esc_block, fmt_date, fmt_pct, fmt_time, show, status_dot
 
 TZ = ZoneInfo(config.MARKET_TZ)
 
@@ -37,38 +35,29 @@ def status_line(run, failed_n: int, expected_day: date, now: datetime) -> tuple[
     return "muted", "The last run was skipped."
 
 
-def render(conn, now: datetime) -> None:
-    local_today = now.astimezone(TZ).date()
-    show(f'<p class="sd-label">{esc(fmt_date(local_today, local_today))}</p>')
+def render_status(conn, now: datetime) -> None:
     run = db.latest_run(conn)
     failed_n = db.failed_count(conn, run["id"]) if run else 0
-    level, text = status_line(run, failed_n, mc.last_completed_session(now), now)
-    show(status_dot(level, text))
+    show(status_dot(*status_line(run, failed_n, mc.last_completed_session(now), now)))
 
-    c1, c2, c3 = st.columns(3)
-    spy = db.recent_closes(conn, config.BENCHMARK, local_today, 2)
-    with c1, card("brief-spy"):
-        if len(spy) == 2:
-            chg = spy[1]["close"] / spy[0]["close"] - 1
-            show(stat("SPY, last session", fmt_pct(chg), f"Closed at ${spy[1]['close']:,.2f}", tone(chg)))
-        else:
-            show(stat("SPY, last session", "—", "No prices yet"))
-    with c2, card("brief-rates"):
-        ten = db.latest_macro(conn).get("DGS10")
-        if ten:
-            sub = None if ten["previous"] is None else f"Was {ten['previous']:.2f}% the day before"
-            show(stat("10-year Treasury yield", f"{ten['value']:.2f}%", sub))
-        else:
-            show(stat("10-year Treasury yield", "—", "Add a FRED key to see this"))
-    with c3, card("brief-pending"):
-        n = db.count_pending(conn)
-        show(stat("Waiting for you", str(n), "proposal" if n == 1 else "proposals"))
 
+def market_chips(conn, today: date) -> list[str]:
+    """SPY's last session and the 10-year yield, for the header. Missing data is left out, not zeroed."""
+    chips = []
+    spy = db.recent_closes(conn, config.BENCHMARK, today, 2)
+    if len(spy) == 2:
+        chips.append(f"SPY <b>{fmt_pct(spy[1]['close'] / spy[0]['close'] - 1)}</b> last session")
+    ten = db.latest_macro(conn).get("DGS10")
+    if ten:
+        chips.append(f"10-year Treasury <b>{ten['value']:.2f}%</b>")
+    return chips
+
+
+def render_digest(conn) -> None:
     with card("brief-digest"):
         show('<p class="sd-card-title">Overnight</p>')
         digest = db.latest_digest(conn)
         if digest:
-            paragraphs = "".join(f'<p class="sd-body">{esc_block(p)}</p>' for p in digest["text"].splitlines() if p.strip())
-            show(paragraphs)
+            show("".join(f'<p class="sd-body">{esc_block(p)}</p>' for p in digest["text"].splitlines() if p.strip()))
         else:
             show('<p class="sd-muted">The digest appears after the first nightly run.</p>')

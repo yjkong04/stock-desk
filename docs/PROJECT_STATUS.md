@@ -89,6 +89,11 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   price, shares held after) for the nightly analyst and the Watchlist page, keeping open-market trades apart
   from grants, exercises and tax withholding. Tested on synthetic XML only, not yet against live SEC filings.
 
+- [x] **Game-style dashboard**: Play, Practice and a leaderboard on top of the existing approve/reject
+  loop, with a new visual style and tabs that only render when open. No database change. Tests:
+  `tests/test_game.py`, `tests/test_practice.py`, `tests/test_play_page.py`. See
+  `docs/development/game-dashboard.md`.
+
 ## In progress
 
 - Nothing currently in progress.

@@ -58,7 +58,7 @@ def render(conn, now: datetime) -> None:
 
     with card("pf-chart"):
         rng = st.segmented_control("Range", list(charts.RANGES), default="3M", key="equity-range",
-                                   label_visibility="collapsed") or "3M"
+                                   label_visibility="collapsed", persist_state="session") or "3M"
         st.altair_chart(charts.equity_chart(charts.filter_range(eq, rng)), use_container_width=True)
 
     as_of = pd.Timestamp(last["date"]).date()

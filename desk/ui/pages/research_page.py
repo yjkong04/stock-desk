@@ -199,7 +199,7 @@ def _resolve_ticker(conn) -> str | None:
     watchlist = db.active_watchlist(conn)
     default = watchlist[0] if watchlist else ""
     raw = st.text_input("Ticker", value=default, key="research-ticker",
-                        placeholder="e.g. AAPL")
+                        placeholder="e.g. AAPL", persist_state="session")
     client = _edgar_client()
     query = raw.strip()
     if client is not None and query and len(query) >= 2:
@@ -340,14 +340,14 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
         else:
             options = {LABELS.get(key, key): key for key in trendable}
             choice = st.selectbox("Metric", list(options.keys()), key=f"trend-metric-{ticker}",
-                                  label_visibility="collapsed")
+                                  label_visibility="collapsed", persist_state="session")
             periods = trendable[options[choice]]
             is_quarterly = all(is_quarterly_period(p) for p in periods)
             ttm_eligible = is_quarterly and len(periods) >= 4
             use_ttm = False
             if ttm_eligible:
                 use_ttm = st.checkbox("Trailing twelve months (smooths seasonal quarters)",
-                                      key=f"ttm-{ticker}-{options[choice]}")
+                                      key=f"ttm-{ticker}-{options[choice]}", persist_state="session")
             if use_ttm:
                 periods = apply_ttm(periods)
             st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(periods)), use_container_width=True)
@@ -410,7 +410,7 @@ def _notes_section(conn, ticker: str, now: datetime) -> None:
         show('<p class="sd-muted">Your own thesis and observations -- not computed or sourced data.</p>')
         existing = db.get_research_notes(conn, ticker)
         text = st.text_area("Notes", value=existing, key=f"notes-{ticker}", height=180,
-                            label_visibility="collapsed")
+                            label_visibility="collapsed", persist_state="session")
         if st.button("Save notes", key=f"save-notes-{ticker}"):
             db.save_research_notes(conn, ticker, text, clock.utcnow())
             st.rerun()

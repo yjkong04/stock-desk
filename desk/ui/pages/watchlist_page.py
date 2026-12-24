@@ -118,7 +118,7 @@ def _search_results(client: Edgar | None, query: str) -> list[dict]:
 
 def _search_panel(conn) -> None:
     query = st.text_input("Search by company name or ticker", placeholder="e.g. Apple or AAPL",
-                          key="watch-search")
+                          key="watch-search", persist_state="session")
     if not query.strip():
         return
     client = _edgar_client()
@@ -218,5 +218,5 @@ def render(conn, now: datetime) -> None:
             if c4.button("Remove", key=f"remove-{t}"):
                 db.remove_ticker(conn, t)
                 st.rerun()
-    choice = st.selectbox("Details for", tickers, key="watch-detail")
+    choice = st.selectbox("Details for", tickers, key="watch-detail", persist_state="session")
     _detail(conn, choice, today)

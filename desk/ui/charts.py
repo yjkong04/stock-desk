@@ -33,9 +33,10 @@ def equity_chart(df: pd.DataFrame):
     lines = alt.Chart(long).mark_line().encode(
         x=alt.X("date:T", axis=alt.Axis(format="%b %d", labelAngle=0)),
         y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="$,.0f")),
-        color=alt.Color("series:N", scale=alt.Scale(domain=domain, range=[TOKENS["ink"], TOKENS["benchmark"]]),
-                        legend=alt.Legend(orient="top", title=None)),
-        size=alt.Size("series:N", scale=alt.Scale(domain=domain, range=[2, 1.5]), legend=None),
+        color=alt.Color("series:N", scale=alt.Scale(domain=domain, range=[TOKENS["series"], TOKENS["benchmark"]]),
+                        legend=alt.Legend(orient="top", title=None, symbolType="stroke", symbolStrokeWidth=3,
+                                          symbolSize=200)),
+        strokeWidth=alt.StrokeWidth("series:N", scale=alt.Scale(domain=domain, range=[2, 1.5]), legend=None),
     )
     hover = alt.selection_point(fields=["date"], nearest=True, on="mouseover", empty=False)
     rule = alt.Chart(d).mark_rule(color=TOKENS["hairline"]).encode(
@@ -50,7 +51,7 @@ def equity_chart(df: pd.DataFrame):
 
 def price_chart(df: pd.DataFrame):
     d = df.assign(date=pd.to_datetime(df["date"]))
-    chart = alt.Chart(d).mark_line(strokeWidth=2, color=TOKENS["ink"]).encode(
+    chart = alt.Chart(d).mark_line(strokeWidth=2, color=TOKENS["series"]).encode(
         x=alt.X("date:T", axis=alt.Axis(format="%b %d", labelAngle=0)),
         y=alt.Y("close:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="$,.2f")),
         tooltip=[alt.Tooltip("date:T", title="Date", format="%b %d, %Y"),
@@ -63,7 +64,7 @@ def fundamentals_trend_chart(df: pd.DataFrame):
     """One reported fundamentals metric's full history -- a point per filed period, not a
     continuous daily series like price_chart, so points are marked explicitly."""
     d = df.assign(period_end=pd.to_datetime(df["period_end"]))
-    chart = alt.Chart(d).mark_line(strokeWidth=2, color=TOKENS["ink"], point=True).encode(
+    chart = alt.Chart(d).mark_line(strokeWidth=2, color=TOKENS["series"], point=True).encode(
         x=alt.X("period_end:T", axis=alt.Axis(format="%b %Y", labelAngle=0)),
         y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(format="$,.2s")),
         tooltip=[alt.Tooltip("period_end:T", title="Period end", format="%b %d, %Y"),
@@ -71,6 +72,41 @@ def fundamentals_trend_chart(df: pd.DataFrame):
                  alt.Tooltip("form:N", title="Form")],
     ).properties(height=200)
     return _style(chart)
+
+
+def matchup_chart(rows: list[dict], name: str, height: int = 130, decided_on: str | None = None,
+                  show_dates: bool = True):
+    """A stock against SPY, both starting from 100. `rows` have date, stock and spy. `decided_on` draws a
+    marker at that day. show_dates=False replaces the dates with session numbers, so that nothing in the
+    chart, including its tooltip and "show data" table, gives them away."""
+    d = pd.DataFrame(rows)
+    if show_dates:
+        d["date"] = pd.to_datetime(d["date"])
+        x = alt.X("date:T", axis=alt.Axis(format="%b %d", labelAngle=0, tickCount=4))
+    else:
+        d["date"] = range(1, len(d) + 1)
+        x = alt.X("date:Q", axis=None, scale=alt.Scale(nice=False, zero=False))
+    long = d.melt(id_vars="date", value_vars=["spy", "stock"], var_name="series", value_name="value")
+    color = alt.Color("series:N", legend=None, scale=alt.Scale(
+        domain=["stock", "spy"], range=[TOKENS["series"], TOKENS["benchmark"]]))
+    y = alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(
+        orient="right", tickCount=3, format=".0f", grid=True, gridDash=[1, 4], gridColor=TOKENS["benchmark"]))
+    lines = alt.Chart(long).mark_line(strokeWidth=2).encode(x=x, y=y, color=color)
+    dots = alt.Chart(long[long["date"] == d["date"].max()]).mark_circle(size=70, opacity=1).encode(
+        x=x, y=y, color=color)
+    hover = alt.selection_point(fields=["date"], nearest=True, on="mouseover", empty=False)
+    tooltip = [alt.Tooltip("stock:Q", title=name, format=".1f"), alt.Tooltip("spy:Q", title="SPY", format=".1f")]
+    if show_dates:
+        tooltip.insert(0, alt.Tooltip("date:T", title="Date", format="%b %d, %Y"))
+    rule = alt.Chart(d).mark_rule(color=TOKENS["ink_muted"]).encode(
+        x=x, opacity=alt.condition(hover, alt.value(0.6), alt.value(0)), tooltip=tooltip).add_params(hover)
+    layers = [lines, dots, rule]
+    if decided_on is not None:
+        mark = pd.DataFrame({"date": [pd.Timestamp(decided_on)]})
+        layers.insert(0, alt.Chart(mark).mark_rule(color=TOKENS["ink_muted"], strokeDash=[4, 4]).encode(x=x))
+    return (alt.layer(*layers).properties(height=height).configure_view(strokeWidth=0)
+            .configure_axis(domain=False, ticks=False, labelColor=TOKENS["ink_muted"], labelFont=SANS,
+                            labelFontSize=11, title=None))
 
 
 SPARK_W, SPARK_H = 120, 32

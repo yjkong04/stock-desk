@@ -25,6 +25,24 @@ def _return(conn, ticker: str, entry: date, target: date) -> float | None:
     return sold * shares / bought - 1
 
 
+def running_edge(conn, ticker: str, action: str, as_of: date, today: date) -> float | None:
+    """How far ahead of SPY an unsettled call is at the latest close both have, or None before there is one.
+
+    Measured the same way as a settled outcome (entry at the open after `as_of`), and signed the same way:
+    positive means the call is right so far, so for a sell the stock is trailing SPY."""
+    entry = mc.next_trading_day(as_of)
+    row = conn.execute("SELECT MAX(a.date) FROM prices a JOIN prices b ON b.date = a.date AND b.ticker = ? "
+                       "WHERE a.ticker = ? AND a.date BETWEEN ? AND ?",
+                       (config.BENCHMARK, ticker, entry.isoformat(), today.isoformat())).fetchone()
+    if row[0] is None:
+        return None
+    latest = date.fromisoformat(row[0])
+    r_t, r_s = _return(conn, ticker, entry, latest), _return(conn, config.BENCHMARK, entry, latest)
+    if r_t is None or r_s is None:
+        return None
+    return (r_t - r_s) if action == "buy" else (r_s - r_t)
+
+
 def correct_outcomes_for_splits(conn) -> int:
     """Re-measure stored outcomes of calls whose stock (or SPY) split after the call; returns how many changed.
 

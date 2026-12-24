@@ -1,8 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 
 from desk import config, db
-from tests.helpers import fake_research_without_data, seed_prices
+from tests.helpers import fake_research_without_data, open_app, seed_prices
 
 UTC = timezone.utc
 
@@ -25,8 +24,6 @@ def _seed_history(conn, ticker: str, base: float, n_days: int = 100) -> None:
 
 
 def test_model_performance_page_renders_with_enough_history(tmp_path, monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
     _paths(tmp_path, monkeypatch)
     conn = db.connect(config.DB_PATH)
     now = datetime(2026, 1, 1, tzinfo=UTC)
@@ -38,24 +35,20 @@ def test_model_performance_page_renders_with_enough_history(tmp_path, monkeypatc
     conn.close()
     fake_research_without_data(monkeypatch)
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Models")
     assert not at.exception
 
-    texts = [m.value for m in at.tabs[7].markdown]
+    texts = [m.value for m in at.markdown]
     assert any("pooled rows" in t for t in texts)
     assert any("Walk-forward folds" in t for t in texts)
 
 
 def test_model_performance_page_handles_empty_watchlist(tmp_path, monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
     _paths(tmp_path, monkeypatch)
     db.connect(config.DB_PATH).close()  # create an empty db, no watchlist tickers
 
-    app = str(Path(__file__).resolve().parent.parent / "app.py")
-    at = AppTest.from_file(app, default_timeout=30).run()
+    at = open_app("Models")
     assert not at.exception
 
-    texts = [m.value for m in at.tabs[7].markdown]
+    texts = [m.value for m in at.markdown]
     assert any("No watchlist tickers yet" in t for t in texts)
