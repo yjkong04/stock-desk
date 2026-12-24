@@ -79,7 +79,7 @@ h1, h2, h3 { font-family: $sans !important; font-stretch: 75%; font-weight: 800 
    bare `.sd-*` class and shrinks big numbers to body size. Prefix with the container testid (0,2,0+) and use
    !important on the typography properties so this scale always wins. */
 [data-testid="stMarkdownContainer"] p.sd-question { font-size: clamp(54px, 7.4vw, 104px) !important; font-stretch: 66%;
-  font-weight: 850; line-height: 0.9 !important; letter-spacing: -0.015em; margin: 0 0 6px !important;
+  font-weight: 850; line-height: 0.97 !important; letter-spacing: -0.015em; margin: 0 0 6px !important;
   text-wrap: balance; color: var(--on-field, $ink); }
 [data-testid="stMarkdownContainer"] p.sd-title { font-size: clamp(44px, 5.4vw, 72px) !important; font-stretch: 66%;
   font-weight: 850; line-height: 0.95 !important; letter-spacing: -0.015em; margin: 0 !important;
