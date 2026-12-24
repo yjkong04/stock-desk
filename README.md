@@ -192,7 +192,9 @@ otherwise only live in a chat transcript.
 - The paper-trading ledger and scorecard use unadjusted prices on purpose (to match what a real
   fill would have paid), so a stock split still distorts that ticker's paper position and
   scorecard. A separate `adj_close` column (dividend/split-adjusted) exists for research use.
-- Insider trades are listed as Form 4 filings (date and link), not parsed amounts.
+- Insider trades come from Form 4 filings. One that can't be read, and any past the newest 40 per ticker in
+  a night, shows only its date and link. Corrected filings (Form 4/A) aren't included. The SEC uses the
+  same codes for open-market and private trades, so the two can't be told apart.
 - Free news gives headlines and short summaries, not full articles.
 - The scheduled run needs your machine awake until it finishes (about 20 minutes for 20 tickers). If the Mac sleeps
   partway, the tickers it was analyzing can fail. Missed nights show as "Missed" on the Brief.

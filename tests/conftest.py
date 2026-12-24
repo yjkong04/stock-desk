@@ -4,6 +4,7 @@ import requests
 import yfinance
 
 from desk import config
+from desk.fetch import edgar
 
 
 @pytest.fixture(autouse=True)
@@ -18,6 +19,12 @@ def _isolated_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LOG_DIR", data / "logs")
     monkeypatch.setattr(config, "LOCK_PATH", data / "nightly.lock")
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", data / "expense_ratios.csv")
+
+
+@pytest.fixture(autouse=True)
+def _no_sec_throttle(monkeypatch):
+    # Fake sessions never reach the SEC, so don't slow the suite down. The throttle has its own test.
+    monkeypatch.setattr(edgar, "MIN_REQUEST_INTERVAL_S", 0)
 
 
 @pytest.fixture(autouse=True)
