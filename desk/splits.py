@@ -16,10 +16,10 @@ from __future__ import annotations
 import logging
 import math
 import statistics
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction
 
-from desk import db
+from desk import config, db
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +90,20 @@ def _moved_splits(known: dict[str, float], new: dict[str, float], reported: dict
             if math.isclose(ratio, new_ratio) and gap <= _MAX_DATE_CORRECTION_DAYS:
                 moved[old] = ex
     return moved
+
+
+def fetch_start(conn, ticker: str, day: date) -> date:
+    """First day to fetch so that store_prices can keep this ticker's stored prices as traded.
+
+    New tickers get a long history. The rest start the day after the last stored price (so a gap gets
+    backfilled), with at least a 10-day overlap. A ticker never checked for splits is fetched again from its
+    first stored day."""
+    last = db.last_price_date(conn, ticker)
+    if last is None:
+        return day - timedelta(days=config.PRICE_HISTORY_DAYS)
+    checked = db.split_checked_through(conn, ticker)
+    since = (db.first_price_date(conn, ticker) or last) if checked is None else checked - timedelta(days=10)
+    return min(last + timedelta(days=1), day - timedelta(days=10), since)
 
 
 def store_prices(conn, fetched: list[dict], day: date) -> list[str]:

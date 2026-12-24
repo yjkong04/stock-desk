@@ -17,11 +17,10 @@ import argparse
 import csv
 import sys
 from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
 from typing import Callable
 
-from desk import clock, config, db, lock, signals, valuation
+from desk import clock, config, db, lock, signals, splits, valuation
 from desk.fetch import company, prices, throttle
 from desk.fetch.edgar import Edgar
 
@@ -75,16 +74,14 @@ def _run_price(*, now, db_path, deps: Deps) -> str:
 
         by_start: dict = {}
         for t in tickers:
-            last = db.last_price_date(conn, t)
-            start = (day - timedelta(days=config.PRICE_HISTORY_DAYS) if last is None
-                     else min(last + timedelta(days=1), day - timedelta(days=10)))
-            by_start.setdefault(start, []).append(t)
+            by_start.setdefault(splits.fetch_start(conn, t, day), []).append(t)
         rows_all, failed_fetch = [], []
         for start, ts in by_start.items():
             r, f = deps.fetch_prices(ts, start, day)
             rows_all += r
             failed_fetch += f
-        db.upsert_prices(conn, rows_all)
+        # The paper ledger shares this table, so prices must be stored as traded here too.
+        notes = splits.store_prices(conn, rows_all, day)
 
         ok = 0
         metric_rows = []
@@ -111,7 +108,7 @@ def _run_price(*, now, db_path, deps: Deps) -> str:
         status = "ok" if ok == len(tickers) else ("failed" if ok == 0 else "partial")
         if not tickers:
             status = "failed"
-        db.finish_universe_run(conn, run_id, status, None, clock.utcnow())
+        db.finish_universe_run(conn, run_id, status, "; ".join(notes) or None, clock.utcnow())
         return status
     finally:
         conn.close()

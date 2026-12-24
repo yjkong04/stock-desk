@@ -224,3 +224,29 @@ def test_fundamentals_refresh_respects_lock(tmp_path, monkeypatch):
                                  yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None))
     status = universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=lock_path, deps=deps)
     assert status == "locked"
+
+
+def test_price_refresh_stores_prices_as_traded_after_a_split(tmp_path, monkeypatch):
+    # Watchlist tickers are usually S&P 500 members too, and both jobs write the same prices table.
+    csv_path = tmp_path / "candidates.csv"
+    csv_path.write_text("ticker,name\nAAA,Alpha Co\n")
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    db_path = tmp_path / "desk.db"
+    conn = db.connect(db_path)
+    db.upsert_prices(conn, [{"ticker": "AAA", "date": f"2026-11-{d}", "open": 1000.0, "close": 1000.0,
+                             "source": "test"} for d in (10, 24, 25)])
+    asked = []
+
+    def after_ten_for_one_split(tickers, start, end):
+        asked.append(start)
+        # Yahoo restates the days before the split: $1,000 is served as $100.
+        return [{"ticker": "AAA", "date": f"2026-11-{d}", "open": 100.0, "close": 100.0, "source": "yfinance",
+                 "split_ratio": 10.0 if d == 27 else None} for d in (10, 24, 25, 27)], []
+
+    universe_refresh.run_price(now=NOW, db_path=db_path, lock_path=tmp_path / "p.lock",
+                               deps=universe_refresh.Deps(fetch_prices=after_ten_for_one_split))
+    assert asked == [date(2026, 11, 10)]  # never checked for splits, so fetched from the first stored day
+    assert db.get_price(conn, "AAA", date(2026, 11, 25), "close") == 1000.0
+    assert db.get_price(conn, "AAA", date(2026, 11, 27), "close") == 100.0
+    assert db.splits_for(conn, "AAA") == {"2026-11-27": 10.0}
+    assert "AAA 10-for-1" in conn.execute("SELECT notes FROM universe_runs").fetchone()[0]
