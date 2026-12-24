@@ -57,7 +57,7 @@ def test_ticket_states_the_trade_and_the_stakes(conn):
     pid = make_proposal(conn, size_pct=0.08, as_of=date(2026, 11, 23))
     p = conn.execute("SELECT * FROM proposals WHERE id=?", (pid,)).fetchone()
     facts = play_page.ticket_facts(conn, p, True, date(2026, 11, 24))
-    assert facts[0] == ("Paper trade", "Buy about $2,000 at the next open")  # 8% of the $25,000 default
+    assert facts[0] == ("Paper trade", "Buy up to $2,000 at the next open")  # 8% of the $25,000 default
     assert facts[1] == ("1 week, Dec 2", "+10 if right, −10 if wrong")
     assert play_page.ticket_facts(conn, p, False, date(2026, 11, 24))[0] == ("Paper trade", "No paper trade")
 
@@ -80,3 +80,19 @@ def test_play_page_shows_settled_and_live_picks(conn):
     text = " ".join(m.value for m in at.markdown)
     assert "Right +10" in text and "+10 pts" in text
     assert "Will BBB trail SPY?" in text and "Winning" in text
+
+
+def test_warnings_show_on_the_card_without_opening_the_evidence(conn):
+    pid = make_proposal(conn)
+    conn.execute("UPDATE proposals SET incomplete_data=1, risks_json=? WHERE id=?", ('["<b>Debt</b>\\n\\n![x](y)"]', pid))
+    out = play_page.caveats_html(conn.execute("SELECT * FROM proposals WHERE id=?", (pid,)).fetchone())
+    assert "Incomplete data" in out and "Risk:" in out and "&lt;b&gt;Debt" in out
+    assert "\n" not in out and "Late" not in out
+
+
+def test_an_overdue_result_says_it_is_waiting_for_prices(conn):
+    pid = make_proposal(conn, as_of=date(2026, 11, 2))
+    conn.execute("UPDATE proposals SET status='rejected' WHERE id=?", (pid,))
+    pick = game.open_picks(conn, date(2026, 12, 24))[0]
+    assert "Waiting for prices, was due Nov 10" in play_page.in_play_html(pick, date(2026, 12, 24))
+    assert "Next result Nov 10" in play_page.in_play_html(pick, date(2026, 11, 5))

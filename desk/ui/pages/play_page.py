@@ -4,6 +4,7 @@ Picking Yes approves the AI's proposal and picking No rejects it, through portfo
 decision as before the redesign. Scoring lives in desk/game.py; this module only displays it."""
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -12,8 +13,8 @@ import streamlit as st
 
 from desk import clock, config, game, portfolio, scorecard
 from desk.ui import charts
-from desk.ui.components import (card, esc, esc_block, fmt_date, fmt_money, fmt_pct, fmt_points, matchup_legend, show,
-                                tag)
+from desk.ui.components import (card, esc, esc_block, fmt_date, fmt_money, fmt_pct, fmt_points, matchup_legend, pill,
+                                show, tag)
 from desk.ui.pages import brief, proposals_page
 
 TZ = ZoneInfo(config.MARKET_TZ)
@@ -78,7 +79,7 @@ def ticket_facts(conn, p, backed: bool, today: date) -> list[tuple[str, str]]:
     else:
         equity = _latest_equity(conn)
         value = equity["portfolio_value"] if equity else portfolio.starting_capital(conn)
-        trade = f"{p['action'].capitalize()} about {fmt_money(p['size_pct'] * value, cents=False)} at the next open"
+        trade = f"{p['action'].capitalize()} up to {fmt_money(p['size_pct'] * value, cents=False)} at the next open"
     rows = [("Paper trade", trade)]
     for c in game.checkpoints(date.fromisoformat(p["as_of_date"])):
         rows.append((f"{game.HORIZON_LABELS[c.horizon].capitalize()}, {fmt_date(c.settles_on, today)}",
@@ -113,6 +114,15 @@ def _ticket(conn, proposal_id: int, backed: bool, today: date) -> None:
          'not investment advice.</p>')
 
 
+def caveats_html(p) -> str:
+    """The warnings that must be readable without opening anything: data problems and the first risk."""
+    flags = [text for on, text in ((p["incomplete_data"], "Incomplete data"), (p["late"], "Late call"),
+                                   (p["rule_adjustment"], "Size cut by the rules")) if on]
+    risks = json.loads(p["risks_json"])
+    risk = f'<p class="sd-clamp"><b>Risk:</b> {esc_block(risks[0])}</p>' if risks else ""
+    return "".join(pill(f) for f in flags) + risk
+
+
 def _market_card(conn, p, outcomes: pd.DataFrame, today: date) -> None:
     with card(f"market-{p['id']}"):
         side = "Buy" if p["action"] == "buy" else "Sell"
@@ -126,6 +136,8 @@ def _market_card(conn, p, outcomes: pd.DataFrame, today: date) -> None:
         else:
             show('<p class="sd-muted">No shared price history with SPY yet.</p>')
         show(f'<p class="sd-clamp">{esc_block(p["thesis"])}</p>')
+        if caveats := caveats_html(p):
+            show(caveats)
         show(f'<p class="sd-muted">{esc(record_text(game.ai_record(outcomes, p["confidence"]), p["confidence"]))}</p>')
         c_yes, c_no = st.columns(2)
         if c_yes.button("Yes", key=f"yes-{p['id']}", width="stretch", help=side_label(p["action"], True)):
@@ -158,14 +170,16 @@ def _open_calls(conn, today: date) -> None:
 
 def in_play_html(pick: dict, today: date) -> str:
     if pick["winning"] is None:
-        standing = tag("muted", "Waiting for the open")
+        standing = tag("muted", "No price yet")
     else:
         standing = tag("gain" if pick["winning"] else "loss", "Winning" if pick["winning"] else "Losing")
     edge = "" if pick["edge"] is None else f"The AI's call is {fmt_pct(pick['edge'])} vs SPY. "
     trade = "" if not pick["backed"] else f"{proposals_page.STATUS_TEXT[pick['status']]}. "
     checkpoint = pick["next"]
+    # A result can only be measured once both closing prices are stored, so a missing price leaves it overdue.
+    when = "Next result" if checkpoint.settles_on >= today else "Waiting for prices, was due"
     return (f'<div class="sd-row"><span><b>{esc(question(pick))}</b> {"Yes" if pick["backed"] else "No"}'
-            f'<small>{esc(trade + edge)}Next result {esc(fmt_date(checkpoint.settles_on, today))}</small></span>'
+            f'<small>{esc(trade + edge)}{when} {esc(fmt_date(checkpoint.settles_on, today))}</small></span>'
             f'<span class="sd-end">{standing}<small>{checkpoint.points} pts at stake</small></span></div>')
 
 
