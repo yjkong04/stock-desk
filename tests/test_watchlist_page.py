@@ -74,3 +74,59 @@ def test_seeded_watchlist_survives_corrupt_data_and_escapes(tmp_path, monkeypatc
     at.run()
     assert not at.exception
     assert any("watchlist is full" in m.value for m in at.markdown)
+
+
+def _filing(*txns, **kwargs):
+    from desk.fetch import form4
+    from tests.test_form4 import doc
+    return {"filed": "2026-11-21", "url": "https://sec.example/4", "amounts_parsed": True,
+            **form4.parse(doc(*txns, **kwargs).encode(), 320193)}
+
+
+def test_insider_sections_separate_market_trades_from_routine_ones():
+    from tests.test_form4 import txn
+    source = ("https://sec.example/4", "Form 4 filed 2026-11-21")
+    sections = w.insider_sections([
+        _filing(txn("F", "D", price=None), txn("S", "D")),
+        {"filed": "2026-11-21", "url": "https://sec.example/4"},  # saved before amounts were parsed
+        _filing(), "garbage", {"url": 1}])
+    assert [rows for _, rows in sections] == [
+        [("2026-11-19 · Example Jane (Chief Example Officer) · sold 1,000 of Common Stock at $50.25 "
+          "($50,250 total) · 9,000 held directly after", *source)],
+        [("2026-11-19 · Example Jane (Chief Example Officer) · shares withheld to pay tax or an exercise price: "
+          "disposed 1,000 of Common Stock, price not given · 9,000 held directly after", *source)],
+        [("", *source), ("No transactions reported", *source)]]
+
+
+def test_insider_sections_survive_malformed_snapshots():
+    assert w.insider_sections(None) == w.insider_sections("x") == []
+    (_, rows), = w.insider_sections([{"url": "https://sec.example/4", "filed": "2026-11-21", "insiders": 3,
+                                      "transactions": [{"shares": "x", "price": True}, 7]}])
+    assert "an unstated number of shares, price not given" in rows[0][0]
+
+
+def test_detail_shows_insider_trades_escaped(tmp_path, monkeypatch):
+    import json
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    from desk import config, db
+    from tests.test_form4 import owner, txn
+
+    _paths(tmp_path, monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    db.add_ticker(conn, "AAA", datetime(2026, 11, 25, 5, 0, tzinfo=timezone.utc))
+    conn.close()
+    folder = config.RAW_DIR / "2026-11-24"
+    folder.mkdir(parents=True)
+    filing = _filing(txn("P", "A"), owners=owner("&lt;b&gt;Example&lt;/b&gt;"))
+    (folder / "ticker_AAA.json").write_text(json.dumps({"data": {"insider_filings": [filing]}}))
+
+    at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=30).run()
+    assert not at.exception
+    text = next(m.value for m in at.markdown if "Insider buys and sells" in m.value)
+    assert "bought 1,000 of Common Stock at $50.25" in text
+    assert "&lt;b&gt;Example" in text and "<b>" not in text
+    assert 'href="https://sec.example/4"' in text

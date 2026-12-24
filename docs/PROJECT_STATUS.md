@@ -55,6 +55,10 @@ when code was merely written.
   PR #1's trend chart, reintroduced via this new code path — fixed with a regression test. See
   `docs/decisions/0005-composite-scoring.md`.
 
+- [x] **Insider trade amounts**: `desk/fetch/form4.py` parses Form 4 XML (insider, role, date, code, shares,
+  price, shares held after) for the nightly analyst and the Watchlist page, keeping open-market trades apart
+  from grants, exercises and tax withholding. Tested on synthetic XML only, not yet against live SEC filings.
+
 ## In progress
 
 - Nothing currently in progress.
