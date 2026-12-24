@@ -1,5 +1,7 @@
-"""Privacy safety net: no test may touch real holdings or the real data folder."""
+"""Safety nets: no test may touch real holdings, the real data folder, API keys or the network."""
 import pytest
+import requests
+import yfinance
 
 from desk import config
 
@@ -16,3 +18,29 @@ def _isolated_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LOG_DIR", data / "logs")
     monkeypatch.setattr(config, "LOCK_PATH", data / "nightly.lock")
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", data / "expense_ratios.csv")
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch):
+    """Fail any test that tries to fetch live data.
+
+    The app catches provider errors and shows "no data", so raising alone would go unnoticed.
+    Each attempt is recorded too, and the test fails at teardown if there were any.
+    """
+    attempts: list[str] = []
+
+    def blocked(name):
+        def call(*args, **kwargs):
+            attempts.append(name)
+            raise RuntimeError(f"Tests must not make live calls ({name})")
+        return call
+
+    # requests.get() and friends all go through Session.request; yfinance has its own HTTP client.
+    monkeypatch.setattr(requests.Session, "request", blocked("requests"))
+    monkeypatch.setattr(yfinance, "download", blocked("yfinance.download"))
+    monkeypatch.setattr(yfinance, "Ticker", blocked("yfinance.Ticker"))
+    # A developer's .env must not change results: CI has no keys, so no test gets any.
+    for key in ("SEC_USER_AGENT", "FINNHUB_API_KEY", "FRED_API_KEY"):
+        monkeypatch.setattr(config, key, "")
+    yield
+    assert not attempts, f"Test tried to fetch live data: {attempts}"

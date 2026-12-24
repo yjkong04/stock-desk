@@ -53,6 +53,7 @@ def test_compute_includes_relative_return_vs_benchmark():
     ticker = [100.0] * 21 + [110.0]
     bench = [100.0] * 21 + [102.0]
     out = signals.compute(ticker, bench)
+    assert out is not None
     assert out["relative_return_21d_vs_benchmark"] == pytest.approx(0.10 - 0.02)
 
 
