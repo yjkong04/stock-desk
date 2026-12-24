@@ -65,6 +65,8 @@ h1 { font-size: 32px !important; }
 .sd-pill { display: inline-block; padding: 2px 10px; margin: 0 6px 8px 0; border-radius: 999px;
   border: 1px solid $hairline; font-size: 12px; color: $ink_muted; }
 .sd-num { font-variant-numeric: tabular-nums; }
+.sd-help { cursor: help; border-bottom: 1px dotted $hairline; }
+.sd-help-icon { font-size: 0.85em; color: $ink_muted; }
 
 [data-baseweb="tab-list"] { gap: 24px; border-bottom: 1px solid $hairline; }
 [data-baseweb="tab"] { background: transparent !important; padding: 10px 0 !important; color: $ink_muted; }

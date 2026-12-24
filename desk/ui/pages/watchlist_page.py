@@ -13,7 +13,8 @@ from desk import clock, config, db, snapshot
 from desk.fetch import form4
 from desk.fetch.edgar import Edgar, EdgarError
 from desk.ui import charts
-from desk.ui.components import card, esc, esc_block, fmt_big_money, fmt_money, fmt_pct, link, show
+from desk.ui.components import (card, esc, esc_block, fmt_big_money, fmt_money, fmt_pct, label_with_help,
+                                link, show)
 
 LABELS = {
     "revenue": "Revenue",
@@ -26,7 +27,7 @@ LABELS = {
 }
 
 
-def fundamentals_rows(fundamentals: dict) -> list[tuple[str, str, str]]:
+def fundamentals_rows(fundamentals: dict) -> list[tuple[str, str, str, str]]:
     rows = []
     for key, label in LABELS.items():
         f = fundamentals.get(key)
@@ -35,7 +36,7 @@ def fundamentals_rows(fundamentals: dict) -> list[tuple[str, str, str]]:
         value, form, period = f.get("value"), f.get("form"), f.get("period_end")
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not form or not period:
             continue
-        rows.append((label, fmt_big_money(value), f"{form}, period ending {period}"))
+        rows.append((key, label, fmt_big_money(value), f"{form}, period ending {period}"))
     return rows
 
 
@@ -174,8 +175,8 @@ def _detail(conn, ticker: str, today) -> None:
         rows = fundamentals_rows(fundamentals if isinstance(fundamentals, dict) else {})
         if rows:
             show('<p class="sd-label">Fundamentals (from SEC filings)</p>')
-            show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {esc(label)} '
-                         f'<span class="sd-muted">· {esc(asof)}</span></p>' for label, v, asof in rows))
+            show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {label_with_help(label, key)} '
+                         f'<span class="sd-muted">· {esc(asof)}</span></p>' for key, label, v, asof in rows))
         for heading, rows in insider_sections(data.get("insider_filings")):
             show(f'<p class="sd-label">{esc(heading)}</p><ul class="sd-list">' +
                  "".join(f"<li>{esc_block(text) + ' · ' if text else ''}{link(url, label)}</li>"

@@ -1,6 +1,7 @@
 """Safety nets: no test may touch real holdings, the real data folder, API keys or the network."""
 import pytest
 import requests
+import streamlit as st
 import yfinance
 
 from desk import config
@@ -19,6 +20,12 @@ def _isolated_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LOG_DIR", data / "logs")
     monkeypatch.setattr(config, "LOCK_PATH", data / "nightly.lock")
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", data / "expense_ratios.csv")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_streamlit_cache():
+    # st.cache_data outlives a test, so one test's "no data" would otherwise be served to the next.
+    st.cache_data.clear()
 
 
 @pytest.fixture(autouse=True)

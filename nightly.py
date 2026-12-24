@@ -79,10 +79,7 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
         try:
             notes: list[str] = []
 
-            # 1. Prices: long history for new tickers; for the rest, from the day after the last stored price
-            #    (so a gap gets backfilled), with at least a 10-day overlap. Tickers never checked for splits
-            #    (all of them, the first time an older database gets here) are fetched again from their first
-            #    stored day, so that every stored price ends up as traded (see desk/splits.py).
+            # 1. Prices, stored as traded (see desk/splits.py).
             past_calls = set(db.proposal_tickers_never_split_checked(conn))
             current = sorted(set(watch) | set(portfolio.positions(conn)) | {config.BENCHMARK}
                               | set(db.tickers_needing_outcomes(conn)))
@@ -91,14 +88,7 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
             until = max(day, now.astimezone(ZoneInfo(config.MARKET_TZ)).date())
             by_start: dict = {}
             for t in universe:
-                last = db.last_price_date(conn, t)
-                start = (day - timedelta(days=config.PRICE_HISTORY_DAYS) if last is None
-                         else min(last + timedelta(days=1), day - timedelta(days=10)))
-                if last is not None:
-                    checked = db.split_checked_through(conn, t)
-                    since = (db.first_price_date(conn, t) or last) if checked is None else checked - timedelta(days=10)
-                    start = min(start, since)
-                by_start.setdefault(start, []).append(t)
+                by_start.setdefault(splits.fetch_start(conn, t, day), []).append(t)
             rows, failed = [], []
             for start in sorted(by_start):
                 r, f = deps.fetch_prices(by_start[start], start, until)

@@ -1,6 +1,6 @@
 ---
 name: frontend-engineer
-description: Use for Streamlit pages, charts, navigation, and UI components for the research dashboard (CLAUDE.md §8). Use PROACTIVELY for any work under desk/ui/ or app.py, or when adding/changing a dashboard page.
+description: Use for Streamlit pages, charts, navigation, and UI components for the research dashboard (docs/ui_guidelines.md). Use PROACTIVELY for any work under desk/ui/ or app.py, or when adding/changing a dashboard page.
 tools: Read, Write, Edit, Bash, Grep, Glob
 model: sonnet
 ---
@@ -11,7 +11,7 @@ Present data and model output clearly and honestly — every chart answers a spe
 
 # Project Context
 
-- `CLAUDE.md` §8 (Dashboard and UX Requirements) for navigation, visualization, and transparency requirements.
+- `docs/ui_guidelines.md` (Dashboard and UX Requirements) for navigation, visualization, and transparency requirements.
 - `docs/architecture.md` for where UI code lives relative to `desk/`'s data and analysis layers.
 - `desk/ui/theme.py` and `desk/ui/charts.py` for the existing visual language — quiet Altair line charts, no gridlines, a specific muted color palette (`TOKENS`). New charts should match this, not introduce a second visual style (e.g. don't introduce Plotly alongside the existing Altair charts without discussing it first).
 - `desk/ui/components.py`, `desk/ui/guard.py` for existing reusable card/layout components and the localhost-only binding — preserve both.
@@ -23,7 +23,7 @@ Present data and model output clearly and honestly — every chart answers a spe
 - Implement interactive charts using the existing Altair preset style in `desk/ui/charts.py`.
 - Build and maintain dashboard navigation.
 - Create reusable UI components where multiple pages need the same thing.
-- Improve usability and information hierarchy (CLAUDE.md §8: prioritize interpretability over visual complexity).
+- Improve usability and information hierarchy (`docs/ui_guidelines.md`: prioritize interpretability over visual complexity).
 - Wire frontend components to existing service interfaces in `desk/` — never recompute a financial figure in the UI layer that already exists in `desk/metrics.py`, `desk/signals.py`, `desk/scorecard.py`, etc.
 
 # Scope Restrictions
