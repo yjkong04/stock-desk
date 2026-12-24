@@ -133,3 +133,33 @@ def test_fallback_crash_logs_ticker_and_exception_type_only(caplog):
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert any("CCC" in r.getMessage() and "RuntimeError" in r.getMessage() for r in warnings)
     assert "down" not in caplog.text
+
+
+def _split_frame(rows):
+    idx = pd.to_datetime([d for d, *_ in rows])
+    return pd.DataFrame([r[1:] for r in rows], index=idx, columns=["Open", "Close", "Stock Splits"])
+
+
+def test_frame_to_rows_carries_splits():
+    df = _split_frame([("2026-11-23", 10.0, 10.0, 0.0), ("2026-11-24", 10.0, 10.0, 10.0)])
+    rows, _ = prices.frame_to_rows(df, ["AAA"], "yfinance")
+    assert [r["split_ratio"] for r in rows] == [None, 10.0]
+
+
+def test_split_on_a_day_without_a_price_moves_to_the_next_priced_day():
+    df = _split_frame([("2026-11-23", 10.0, 10.0, 0.0), ("2026-11-24", None, None, 10.0),
+                       ("2026-11-25", 10.0, 10.0, 0.0)])
+    rows, _ = prices.frame_to_rows(df, ["AAA"], "yfinance")
+    assert [(r["date"], r["split_ratio"]) for r in rows] == [("2026-11-23", None), ("2026-11-25", 10.0)]
+
+
+def test_split_with_no_priced_day_after_it_leaves_the_rows_unchecked():
+    df = _split_frame([("2026-11-23", 10.0, 10.0, 0.0), ("2026-11-24", None, None, 10.0)])
+    rows, _ = prices.frame_to_rows(df, ["AAA"], "yfinance")
+    assert len(rows) == 1 and "split_ratio" not in rows[0]
+
+
+def test_split_on_a_zero_price_day_moves_to_the_next_priced_day():
+    df = _split_frame([("2026-11-23", 10.0, 10.0, 0.0), ("2026-11-24", 0.0, 0.0, 10.0), ("2026-11-25", 10.0, 10.0, 0.0)])
+    rows, _ = prices.frame_to_rows(df, ["AAA"], "yfinance")
+    assert [(r["date"], r["split_ratio"]) for r in rows] == [("2026-11-23", None), ("2026-11-25", 10.0)]
