@@ -43,18 +43,27 @@ Copy 5 tests that with a different bug of the same kind. The orchestrating sessi
 Routine checks were then added for the bugs in copies 1, 2 and 5. Five copies are a small sample: this
 shows that the agent can catch bugs, not how often it will.
 
+## Check of the ten-page redesign (PR 12), 2026-12-24
+
+One verifier run, with no planted bugs. Verdict: FAIL, for one real bug on Play. A Yes or No chosen for one
+stock, but not locked in, moved to the next stock if the first was decided in another window. One more click
+would have locked in a pick nobody chose. PR 16 fixes it. The routine checks now repeat those steps: they pass
+all 124 on PR 16, and fail only that one on main without it.
+
 ## Found in the real app
 
-Reported by the verifier and not fixed here:
+Reported by the verifier. None are fixed in this change:
 
-- **Research, and the valuation score:** Price/Sales, Price/Earnings and Price/Free cash flow divide by the
-  latest *quarter*, while the tooltips say annual. With the made-up figures P/E shows 80.00x instead of
-  23.5x. The refresh job behind Screening uses the same calculation (`valuation.compute_ratios`).
+- Research, and the valuation score: Price/Sales, Price/Earnings and Price/Free cash flow divided by the
+  latest *quarter*. Fixed in PR 14, and the routine checks now include the three correct figures.
+- Research: the trend chart's "Trailing twelve months" option skips the fourth quarter, which companies don't
+  file separately. It also repeats axis labels.
 - Research: a stock with only price data can score 94.7 out of 100, with no warning beside the number.
-- Play: the streak counts only 1-week results, by design (`game.streaks`), but the page doesn't say so.
-- Portfolio: on the 1W range, every date on the chart's axis appears twice.
-- Small: BRVO's price shows as $50.03 and $50.02 in two tables (both round $50.025); trend charts write
-  billions as "G"; "Why aren't P/E, P/B, etc. shown?" sits under a P/E that is shown.
+- Play, at phone width: Yes or No in the list of open calls only colors the button. The ticket is off screen.
+- Screening: "Add to watchlist" says it added a stock that was already followed.
+- Models: the footnote discusses both models' accuracy even when neither has a scored prediction.
+- "More": choosing the page that is already open leaves the menu open over it.
+- Small: BRVO's average cost shows as $50.03 and its trade as $50.02 (both round $50.025).
 
 ## Limits
 

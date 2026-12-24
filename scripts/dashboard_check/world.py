@@ -239,6 +239,9 @@ def expected() -> dict[str, dict[str, str]]:
     alfa_total = close("ALFA", LAST) / dividend_adjusted("ALFA", 0) - 1
     spy_total = close("SPY", LAST) / close("SPY", 0) - 1
     points, right = game_points()
+    market_cap = COMPANIES["ALFA"][2] or 0
+    free_cash = (sum(QUARTERS["NetCashProvidedByUsedInOperatingActivities"][-4:])
+                 - sum(QUARTERS["PaymentsToAcquirePropertyPlantAndEquipment"][-4:]))
     total = sum(v for _, _, v in HOLDINGS)
     held = sorted((v for s, _, v in HOLDINGS if not s.endswith("**")), reverse=True)
     return {
@@ -251,9 +254,8 @@ def expected() -> dict[str, dict[str, str]]:
             "Your points": f"{points:+d} pts",
             "Picks right": f"{right:.0%}",
             "Portfolio compared with SPY": pct(ret - spy),
-            "Sell call": "Sell 5% of portfolio",
-            "Buy call": "Buy 8% of portfolio",
-            "HTML in a thesis shown as plain text": "Margins <b>peaked</b> last quarter.",
+            "Sell call": "Sell 5%, medium confidence",
+            "Buy call": "Buy 8%, low confidence",
             "Risk beside the call": "A made-up risk",
             "Incomplete-data warning": "Incomplete data",
             "Late warning": "Late call",
@@ -284,6 +286,9 @@ def expected() -> dict[str, dict[str, str]]:
             "Operating cash flow margin": "+20.00%",
             "Cash to debt": "1.50x",
             "Liabilities to assets": "+45.00%",
+            "Price to sales, on 12 months": f"{market_cap / (sum(QUARTERS['Revenues'][-4:]) * 1e6):.2f}x",
+            "Price to earnings, on 12 months": f"{market_cap / (sum(QUARTERS['NetIncomeLoss'][-4:]) * 1e6):.2f}x",
+            "Price to free cash flow, on 12 months": f"{market_cap / (free_cash * 1e6):.2f}x",
         },
         "Screening": {
             "Number of results": "4 of 4 candidates",
@@ -296,11 +301,11 @@ def expected() -> dict[str, dict[str, str]]:
             "Cash share": f"{1200 / total:.0%}",
             "Top 5 share": f"{sum(held[:5]) / total:.0%}",
             "High-fee fund's yearly cost": "about $68 a year",
-            "Largest position's share": f"{8000 / total:.1%}",
+            "Largest position's share": f"{8000 / total:.0%}",
         },
         "Run log": {
             "Failed run's error": "Connection dropped (made up)",
-            "Partial run": "partial",
+            "Partial run": "Partial",
         },
     }
 

@@ -7,7 +7,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from playwright.sync_api import Error, Page, sync_playwright
+from playwright.sync_api import Browser, Error, Page, sync_playwright
+
+# Opened at a page's own address, such as /research, Streamlit first looks for these below that address,
+# gets a 404, and then finds them at the top. The page loads normally.
+STREAMLIT_PROBE = re.compile(r"^https?://[^/]+/[^/]+/_stcore/(health|host-config)$")
 
 
 @dataclass
@@ -40,15 +44,23 @@ class Dashboard:
         raise AssertionError("The page was still changing after 45 seconds.")
 
     def go(self, section: str) -> None:
-        """Open a section by its name, whether the page offers it as a tab, a link or a button."""
-        name = re.compile(rf"^\W*{re.escape(section)}\b", re.IGNORECASE)
+        """Open a section by its name, from the top row or else from the "More" menu."""
+        if not (self._press(section) or (self._press("More") and self._press(section))):
+            raise AssertionError(f"There is no way to open the {section!r} section.")
+        # Choosing the page that is already open leaves the menu open, covering the page.
+        if self.page.locator("[data-testid=stPopoverBody]:visible").count():
+            self.page.keyboard.press("Escape")
+            self.settle()
+
+    def _press(self, name: str) -> bool:
+        starts_with = re.compile(rf"^\W*{re.escape(name)}\b", re.IGNORECASE)
         for role in ("tab", "link", "button"):
-            found = self.page.get_by_role(role, name=name).locator("visible=true")  # type: ignore[arg-type]
+            found = self.page.get_by_role(role, name=starts_with).locator("visible=true")  # type: ignore[arg-type]
             if found.count():
                 found.first.click()
                 self.settle()
-                return
-        raise AssertionError(f"There is no way to open the {section!r} section.")
+                return True
+        return False
 
     def text(self) -> str:
         """What a person can read now, including tables, with whitespace and minus signs evened out.
@@ -71,6 +83,13 @@ class Dashboard:
                 [...r.querySelectorAll('[role=columnheader],[role=gridcell]')]
                     .map(c => c.textContent.replaceAll('\\u2212', '-').trim())))""")
 
+    def second_window(self) -> Dashboard:
+        """The same dashboard in another window, as if opened on another device. Close its page when done."""
+        browser, size = self.page.context.browser, self.page.viewport_size
+        assert browser is not None and size is not None
+        home = "/".join(self.page.url.split("/")[:3])
+        return _new_window(browser, home, size["width"], size["height"])
+
     def screenshot(self, path: Path) -> None:
         self.page.screenshot(path=path, full_page=True)
 
@@ -83,16 +102,20 @@ def open_dashboard(url: str, width: int = 1280, height: int = 2600) -> Iterator[
             browser = p.chromium.launch()
         except Error as e:
             raise RuntimeError("Playwright has no browser yet. Run: uv run playwright install chromium") from e
-        page = browser.new_page(viewport={"width": width, "height": height})
-        page.set_default_timeout(10_000)
-        dash = Dashboard(page)
-        page.on("pageerror", lambda e: dash.errors.append(f"JavaScript error: {e}"))
-        page.on("response", lambda r: dash.errors.append(f"{r.status} for {r.url}")
-                if r.status >= 400 and r.url.startswith(url) else None)
-        page.goto(url)
-        page.get_by_text("stock-desk").first.wait_for(timeout=60_000)
-        dash.settle()
         try:
-            yield dash
+            yield _new_window(browser, url, width, height)
         finally:
             browser.close()
+
+
+def _new_window(browser: Browser, url: str, width: int, height: int) -> Dashboard:
+    page = browser.new_page(viewport={"width": width, "height": height})
+    page.set_default_timeout(10_000)
+    dash = Dashboard(page)
+    page.on("pageerror", lambda e: dash.errors.append(f"JavaScript error: {e}"))
+    page.on("response", lambda r: dash.errors.append(f"{r.status} for {r.url}")
+            if r.status >= 400 and r.url.startswith(url) and not STREAMLIT_PROBE.search(r.url) else None)
+    page.goto(url)
+    page.get_by_text("stock-desk").first.wait_for(timeout=60_000)
+    dash.settle()
+    return dash

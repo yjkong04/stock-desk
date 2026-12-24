@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from playwright.sync_api import Error
+from playwright.sync_api import Error, Locator
 
 from scripts.dashboard_check import world
 from scripts.dashboard_check.browser import Dashboard, open_dashboard
@@ -92,31 +92,38 @@ def read_every_section(dash: Dashboard, report: Report, shots: Path) -> None:
 
 def check_portfolio_shares(dash: Dashboard) -> None:
     dash.go("Portfolio")
-    cells = {c.replace(",", "") for table in dash.tables() for row in table for c in row}
+    text = dash.text().replace(",", "")
     for ticker, shares in world.expected_shares().items():
-        need(any(_close(c, shares) for c in cells), f"expected {shares:.4f} {ticker} shares in the table")
-
-
-def _close(cell: str, number: float) -> bool:
-    try:
-        return abs(float(cell) - number) < 0.001
-    except ValueError:
-        return False
+        shown = re.search(rf"{ticker} ([\d.]+) shares at", text)
+        need(shown is not None and abs(float(shown[1]) - shares) < 0.001,
+             f"expected {shares:.4f} {ticker} shares, shown {shown[1] if shown else 'none'}")
 
 
 def check_scorecard(dash: Dashboard, horizon: str, label: str) -> None:
     dash.go("Scorecard")
     dash.page.get_by_role("radio", name=label).or_(dash.page.get_by_role("button", name=label)).first.click()
     dash.settle()
-    shown = {row[0]: row[1:] for table in dash.tables() for row in table if row}
+    text = dash.text()
     for group, (calls, average, beat) in world.expected_scorecard(horizon).items():
-        need(shown.get(group) == [str(calls), average, beat],
-             f"{group}: expected {[str(calls), average, beat]}, shown {shown.get(group)}")
+        result = f"{average} on average, {calls} {'call' if calls == 1 else 'calls'} {beat}"
+        wanted = f"{group} {result if calls else 'No results yet'}"
+        need(wanted in text, f"expected {wanted!r}, which isn't on the page")
 
 
 # --- using the controls --------------------------------------------------------
-def card_with(dash: Dashboard, text: str):
-    return dash.page.locator("[class*=st-key-card]:visible").filter(has_text=text).last
+def row_with(dash: Dashboard, text: str) -> Locator:
+    """The row for one stock in a list that has buttons beside each stock."""
+    return dash.page.locator("[class*=st-key-row-]:visible").filter(has_text=text)
+
+
+def choose(dash: Dashboard, ticker: str, answer: str) -> Locator:
+    """Press Yes or No beside an open call. Returns the ticket, where the pick can be locked in."""
+    # Streamlit nests two button elements where a button has a tooltip, so take the first.
+    row_with(dash, f"Will {ticker} ").get_by_role("button", name=answer, exact=True).first.click()
+    dash.settle()
+    ticket = dash.page.locator(".st-key-ticket")
+    need(f"Will {ticker} " in ticket.inner_text(), f"pressing {answer} beside {ticker} didn't open its ticket")
+    return ticket
 
 
 def pick(dash: Dashboard, box: Sandbox, ticker: str, answer: str, status: str, note: str) -> None:
@@ -125,18 +132,41 @@ def pick(dash: Dashboard, box: Sandbox, ticker: str, answer: str, status: str, n
         return rows_sql(box, f"SELECT status, decision_note FROM proposals WHERE id >= 7 AND ticker='{ticker}'")
 
     dash.go("Play")
-    card = dash.page.locator("[class*=st-key-card-market]:visible").filter(has_text=f"Will {ticker} ")
-    card.get_by_role("button", name=answer, exact=True).first.click()
-    dash.settle()
+    ticket = choose(dash, ticker, answer)
     need(saved() == [("pending", None)], f"{ticker} was decided before the pick was locked in")
-    ticket = dash.page.get_by_role("dialog")
     ticket.get_by_role("textbox").fill(note)
     ticket.get_by_role("textbox").press("Tab")
     dash.settle()
     ticket.get_by_role("button", name="Lock in pick").click()
     dash.settle()
     need(saved() == [(status, note)], f"expected {ticker} saved as {status} with the note; saved {saved()}")
-    need(card.count() == 0, f"{ticker} is still open after locking in {answer}")
+    need(row_with(dash, f"Will {ticker} ").count() == 0, f"{ticker} is still open after locking in {answer}")
+
+
+def thesis_is_plain_text(dash: Dashboard) -> None:
+    dash.go("Play")
+    choose(dash, "ALFA", "Yes")
+    need("Margins <b>peaked</b> last quarter." in dash.text(), "the HTML in ALFA's thesis isn't shown as typed")
+
+
+def answer_stays_with_its_stock(dash: Dashboard, box: Sandbox) -> None:
+    """Choose Yes for ALFA in a second window, decide ALFA in the first, then touch the second again.
+
+    The second window moves on to the next call, NEWX, which must open with no answer chosen.
+    """
+    other = dash.second_window()
+    try:
+        other.go("Play")
+        choose(other, "ALFA", "Yes")
+        pick(dash, box, "ALFA", "Yes", "approved", "Taking profit")
+        other.page.get_by_role("radio", name="1M").or_(other.page.get_by_role("button", name="1M")).first.click()
+        other.settle()
+        ticket = other.page.locator(".st-key-ticket")
+        need("Will NEWX " in ticket.inner_text(), "the second window didn't move on to the next open call")
+        need(ticket.get_by_role("button", name="Lock in pick").count() == 0,
+             "the Yes chosen for ALFA moved to NEWX and is ready to lock in")
+    finally:
+        other.page.close()
 
 
 def practice_round(dash: Dashboard) -> None:
@@ -158,7 +188,7 @@ def add_to_watchlist(dash: Dashboard, box: Sandbox) -> None:
     dash.page.get_by_role("textbox", name="Add a ticker").fill("echo")
     dash.page.get_by_role("button", name="Add", exact=True).click()
     dash.settle()
-    need(card_with(dash, "ECHO").count() > 0, "ECHO isn't on the page after adding it")
+    need(row_with(dash, "ECHO").count() > 0, "ECHO isn't on the page after adding it")
     need(("ECHO",) in rows_sql(box, "SELECT ticker FROM watchlist WHERE active=1"), "ECHO wasn't saved")
 
 
@@ -174,8 +204,7 @@ def refuse_bad_ticker(dash: Dashboard, box: Sandbox) -> None:
 def remove_from_watchlist(dash: Dashboard, box: Sandbox) -> None:
     dash.go("Watchlist")
     before = {t for (t,) in rows_sql(box, "SELECT ticker FROM watchlist WHERE active=1")}
-    dash.page.locator(".st-key-card-watch-BRVO").or_(card_with(dash, "BRVO")).first.get_by_role(
-        "button", name="Remove").click()
+    row_with(dash, "BRVO").get_by_role("button", name="Remove").first.click()
     dash.settle()
     after = {t for (t,) in rows_sql(box, "SELECT ticker FROM watchlist WHERE active=1")}
     need(before - after == {"BRVO"}, f"pressing Remove on BRVO removed {sorted(before - after) or 'nothing'}")
@@ -288,10 +317,11 @@ def run(box: Sandbox, shots: Path) -> Report:
         step("Research", "notes survive a reload", lambda: notes_are_kept(dash, "First note"))
         step("Research", "edited notes survive a reload", lambda: notes_are_kept(dash, "Second note"))
         step("Practice", "a round can be played", lambda: practice_round(dash))
+        step("Play", "HTML in a thesis is shown as plain text", lambda: thesis_is_plain_text(dash))
+        step("Play", "Yes approves the call, and a second window's answer stays with its stock",
+             lambda: answer_stays_with_its_stock(dash, box))
         step("Play", "No rejects the call and keeps the note",
              lambda: pick(dash, box, "NEWX", "No", "rejected", "Not enough data"))
-        step("Play", "Yes approves the call and keeps the note",
-             lambda: pick(dash, box, "ALFA", "Yes", "approved", "Taking profit"))
         step("Watchlist", "a ticker can be added", lambda: add_to_watchlist(dash, box))
         step("Watchlist", "a bad ticker is refused", lambda: refuse_bad_ticker(dash, box))
         step("Watchlist", "Remove removes the right ticker", lambda: remove_from_watchlist(dash, box))
