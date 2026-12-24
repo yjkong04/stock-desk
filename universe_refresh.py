@@ -22,7 +22,7 @@ from typing import Callable, Protocol
 
 from desk import clock, config, db, lock, signals, splits, valuation
 from desk.fetch import company, prices, throttle
-from desk.fetch.edgar import Edgar
+from desk.fetch.edgar import Edgar, trailing_year
 
 CANDIDATES_PATH = config.DATA_DIR / "universe" / "sp500_constituents.csv"
 PRICE_LOCK_PATH = config.DATA_DIR / "universe_price.lock"
@@ -38,7 +38,7 @@ def load_candidates(path: Path = CANDIDATES_PATH) -> list[dict]:
 class FundamentalsSource(Protocol):
     """The one part of Edgar this job uses, so tests can pass a fake."""
 
-    def fundamentals(self, ticker: str) -> dict[str, dict]: ...
+    def history(self, ticker: str) -> dict[str, list[dict]]: ...
 
 
 @dataclass
@@ -143,16 +143,18 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
 
         ok = 0
         metric_rows = []
+        refreshed = []
         retrieved = clock.iso(now)
         for t in tickers:
             try:
                 deps.edgar_limiter.wait()
-                fundamentals = throttle.call_with_backoff(
-                    deps.edgar.fundamentals, t, retryable=(ConnectionError, TimeoutError))
+                history = throttle.call_with_backoff(
+                    deps.edgar.history, t, retryable=(ConnectionError, TimeoutError))
                 deps.yfinance_limiter.wait()
                 overview = throttle.call_with_backoff(deps.company_overview, t)
                 market_cap = overview.get("market_cap")
-                ratios = valuation.compute_ratios(fundamentals, market_cap)
+                ratios = valuation.compute_ratios({key: periods[-1] for key, periods in history.items()},
+                                                  trailing_year(history), market_cap)
                 for key, ratio in ratios.items():
                     metric_rows.append({"ticker": t, "metric_key": key, "value": ratio["value"],
                                         "category": ratio["category"], "as_of": ratio["as_of"],
@@ -170,8 +172,11 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                 note = None if market_cap is not None else "market_cap unavailable (yfinance) -- price_to_sales not computed"
                 db.record_universe_ticker(conn, run_id, t, "ok", note)
                 ok += 1
+                refreshed.append(t)
             except Exception as e:
                 db.record_universe_ticker(conn, run_id, t, "failed", f"{type(e).__name__}: {str(e)[:200]}")
+        # A ratio that can no longer be computed must disappear, not keep last week's value.
+        db.delete_universe_metrics(conn, refreshed, source="edgar")
         db.upsert_universe_metrics(conn, metric_rows)
 
         status = "ok" if ok == len(tickers) else ("failed" if ok == 0 else "partial")

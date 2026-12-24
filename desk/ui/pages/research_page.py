@@ -13,7 +13,7 @@ import streamlit as st
 
 from desk import clock, config, db, metrics, scoring, signals, valuation
 from desk.fetch import company, prices
-from desk.fetch.edgar import is_quarterly_period, quarterly_only
+from desk.fetch.edgar import is_quarterly_period, quarterly_only, trailing_year
 from desk.ui import charts
 from desk.ui.components import card, esc, fmt_big_money, fmt_money, fmt_pct, label_with_help, show
 from desk.ui.pages.watchlist_page import LABELS, _edgar_client, fundamentals_rows
@@ -93,7 +93,7 @@ def relative_return_vs_benchmark(ticker_rows: list[dict],
     return ticker_total - bench_total, ticker_adj and bench_adj
 
 
-def extract_metrics(fundamentals: dict, history: dict, market_cap: float | None,
+def extract_metrics(fundamentals: dict, year: dict, history: dict, market_cap: float | None,
                     closes: list[float], benchmark_closes: list[float] | None) -> dict[str, float]:
     """Flatten the growth/ratio/signal outputs for one ticker into the plain
     `{metric_key: value}` shape desk/scoring.py::compute_score expects.
@@ -102,11 +102,11 @@ def extract_metrics(fundamentals: dict, history: dict, market_cap: float | None,
     `{metric_key: {"value": ..., "label": ..., ...}}` dicts -- only the bare
     numeric value is kept here. `signals.compute` already returns a flat
     dict (or None when there are fewer than 20 closes), so it's merged in
-    as-is."""
+    as-is. `year` is edgar.trailing_year() of the unfiltered history."""
     merged: dict[str, float] = {}
     growth = valuation.compute_growth_rates(history)
     merged.update({k: v["value"] for k, v in growth.items()})
-    ratios = valuation.compute_ratios(fundamentals, market_cap)
+    ratios = valuation.compute_ratios(fundamentals, year, market_cap)
     merged.update({k: v["value"] for k, v in ratios.items()})
     signal_values = signals.compute(closes, benchmark_closes)
     if signal_values is not None:
@@ -138,7 +138,7 @@ def _peer_metrics(conn, focus_ticker: str, focus_sector: str | None) -> dict[str
         # quarterly_only(), not the raw history -- growth rates must never compare a quarter
         # against a mixed-in full-fiscal-year total (same bug class fixed for the Valuation
         # section's growth rates; see edgar.quarterly_only's docstring).
-        peer_result = extract_metrics(peer_fundamentals, quarterly_only(peer_history),
+        peer_result = extract_metrics(peer_fundamentals, trailing_year(peer_history), quarterly_only(peer_history),
                                       peer_overview.get("market_cap"), peer_closes, bench_closes)
         if peer_result:
             peers[peer] = peer_result
@@ -148,11 +148,11 @@ def _peer_metrics(conn, focus_ticker: str, focus_sector: str | None) -> dict[str
 _SCORE_CATEGORY_ORDER = ("growth", "profitability", "financial_health", "valuation", "quantitative_risk")
 
 
-def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, history: dict,
+def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, year: dict, history: dict,
                    closes: list[float], benchmark_closes: list[float] | None) -> None:
     with card(f"research-score-{ticker}"):
         show('<p class="sd-card-title">Investment score</p>')
-        company_metrics = extract_metrics(fundamentals, history, overview.get("market_cap"),
+        company_metrics = extract_metrics(fundamentals, year, history, overview.get("market_cap"),
                                           closes, benchmark_closes or [])
         peer_metrics = _peer_metrics(conn, ticker, overview.get("sector"))
         result = scoring.compute_score(company_metrics, peer_metrics)
@@ -376,12 +376,16 @@ def format_score_metric_value(key: str, value: float) -> str:
     return f"{value:.2f}x" if key in _SCORE_RATIO_MULTIPLES else fmt_pct(value)
 
 
-def _valuation_section(ticker: str, fundamentals: dict, history: dict, market_cap: float | None) -> None:
+def _valuation_section(ticker: str, fundamentals: dict, year: dict, history: dict, market_cap: float | None) -> None:
     with card(f"research-valuation-{ticker}"):
         show('<p class="sd-card-title">Valuation &amp; financial health</p>')
         show('<p class="sd-muted">Calculated from reported fundamentals above -- '
-             "not an opinion on whether the stock is cheap or expensive.</p>")
-        ratios = {**valuation.compute_growth_rates(history), **valuation.compute_ratios(fundamentals, market_cap)}
+             "not an opinion on whether the stock is cheap or expensive. Price multiples and the cash flow "
+             "margin use the last 12 months.</p>")
+        if fundamentals and not {"revenue", "net_income"} <= year.keys():
+            show('<p class="sd-muted">The filings don\'t cover a full year of revenue and profit, so some ratios '
+                 "are left out.</p>")
+        ratios = {**valuation.compute_growth_rates(history), **valuation.compute_ratios(fundamentals, year, market_cap)}
         if not ratios:
             show('<p class="sd-muted">No valuation, growth, or financial-health ratios could be '
                  "computed from the available fundamentals.</p>")
@@ -436,7 +440,7 @@ def render(conn, now: datetime) -> None:
     score_closes = [r["close"] for r in score_rows]
     score_bench_rows = (_price_history(config.BENCHMARK) if ticker != config.BENCHMARK else score_rows)
     score_bench_closes = [r["close"] for r in score_bench_rows]
-    _score_section(conn, ticker, score_overview, score_fundamentals, score_history,
+    _score_section(conn, ticker, score_overview, score_fundamentals, trailing_year(score_raw_history), score_history,
                    score_closes, score_bench_closes)
 
     top = st.columns(2)
@@ -449,6 +453,6 @@ def render(conn, now: datetime) -> None:
     with bottom[0]:
         fundamentals, history = _fundamentals_section(ticker)
     with bottom[1]:
-        _valuation_section(ticker, fundamentals, history, overview.get("market_cap"))
+        _valuation_section(ticker, fundamentals, trailing_year(score_raw_history), history, overview.get("market_cap"))
 
     _notes_section(conn, ticker, now)

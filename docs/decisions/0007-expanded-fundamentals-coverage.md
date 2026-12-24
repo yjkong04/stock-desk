@@ -108,3 +108,15 @@ contained to the three ratios above).
 2. `price_to_earnings` as `market_cap / net_income` (skipping shares-outstanding/EPS as an
    intermediate concept entirely) — acceptable, or is a "real" per-share EPS figure wanted
    elsewhere on the Research page regardless of whether P/E needs it as an intermediate step?
+
+## Correction, 2026-12-24: multiples use the last 12 months
+
+`market_cap / net_income` above is only a P/E if `net_income` is a year's profit. The code used the latest
+reported figure, usually one quarter, so P/E, P/S and P/FCF came out about four times too high. The operating
+cash flow margin had a related problem: 10-Qs give cash flow for the year to date but revenue for the quarter.
+All four now use `edgar.trailing_year()`: the last four quarters where they are all filed, otherwise last full
+year + this year so far - the same part of last year. Without the filings for that, the ratio is left out.
+Net margin and the balance-sheet ratios are unchanged.
+
+Screening stores these ratios, so its figures stay wrong until the next
+`python universe_refresh.py --kind fundamentals`, which also removes ratios that can't be recomputed.
