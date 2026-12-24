@@ -28,6 +28,12 @@ def _split(conn, ticker, ex_date, ratio):
     conn.commit()
 
 
+def _mark(conn, day) -> dict:
+    row = portfolio.mark_to_market(conn, day)
+    assert row is not None
+    return row
+
+
 def _trade(conn, day, action="buy", size_pct=0.1, ticker="AAA"):
     pid = make_proposal(conn, ticker, action, size_pct, as_of=mc.sessions(date(2026, 11, 1), day)[-2])
     portfolio.decide(conn, pid, approve=True, note=None, now=datetime(day.year, day.month, day.day, 13, tzinfo=UTC))
@@ -39,13 +45,13 @@ def _trade(conn, day, action="buy", size_pct=0.1, ticker="AAA"):
 def test_position_value_and_cost_survive_a_split(conn, ratio):
     seed_prices(conn, "AAA", {D23: (100.0, 100.0), D24: (100 / ratio, 100 / ratio)})
     _trade(conn, D23)
-    before = portfolio.mark_to_market(conn, D23)
+    before = _mark(conn, D23)
     fills_before = [tuple(r) for r in conn.execute("SELECT * FROM fills")]
     shares, cost = portfolio.positions(conn)["AAA"], portfolio.cost_basis(conn)["AAA"]
     assert cost == pytest.approx(shares * BUY_PRICE)
 
     _split(conn, "AAA", D24, ratio)
-    after = portfolio.mark_to_market(conn, D24)
+    after = _mark(conn, D24)
     assert after["portfolio_value"] == pytest.approx(before["portfolio_value"])
     assert after["cash"] == before["cash"]
     assert portfolio.positions(conn, D24)["AAA"] == pytest.approx(shares * ratio)
@@ -59,7 +65,7 @@ def test_buy_approved_before_the_split_fills_in_new_shares(conn):
     _split(conn, "AAA", D24, 10.0)
     _trade(conn, D24)  # filled on the ex-date, so the split must not multiply it
     assert portfolio.positions(conn)["AAA"] == pytest.approx(2500 / 10.005, abs=1e-5)
-    assert portfolio.mark_to_market(conn, D24)["portfolio_value"] == pytest.approx(25_000, abs=2)
+    assert _mark(conn, D24)["portfolio_value"] == pytest.approx(25_000, abs=2)
 
 
 def test_position_limit_is_checked_in_new_shares(conn):
@@ -98,7 +104,7 @@ def test_spy_split_does_not_distort_the_benchmark(conn):
     portfolio.mark_to_market(conn, D23)
     seed_prices(conn, "SPY", {D24: (202.0, 202.0)})
     _split(conn, "SPY", D24, 2.0)
-    assert portfolio.mark_to_market(conn, D24)["spy_value"] == pytest.approx(25_000 * 1.01)
+    assert _mark(conn, D24)["spy_value"] == pytest.approx(25_000 * 1.01)
 
 
 # Call made on Nov 23: entry is the open on Nov 24, and the 1-week target is Dec 2.

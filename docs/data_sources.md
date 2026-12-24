@@ -61,7 +61,15 @@ complete" by default.
 - **Coverage**: 10-K/10-Q filings, insider (Form 4) filings, company facts.
 - **Used for**: `desk/fetch/edgar.py` — currently only for the paper-trading analyst's per-ticker
   context, not yet parsed into structured fundamentals/ratios.
-- **Known limitation**: per `README.md`, amounts in filings are currently unparsed; treated as
+- **Rate limit**: 10 requests/second
+  ([SEC policy](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)).
+  `Edgar` spaces its requests 0.2s apart, and stops reading a ticker's Form 4s if the SEC answers 403 or 429.
+- **Insider trades**: `desk/fetch/form4.py` parses each Form 4's XML into insider name and role plus, per
+  transaction, date, code, shares, price and shares held after. `category` (our grouping of the
+  [SEC codes](https://www.sec.gov/edgar/searchedgar/ownershipformcodes.html)) and `value` (shares × price)
+  are calculated; the rest is as reported, and missing numbers stay `None`. Unreadable filings keep
+  their date and link with `amounts_parsed: false`. Form 4/A amendments aren't fetched.
+- **Known limitation**: amounts in 10-K/10-Q/8-K filing text are currently unparsed; treated as
   text context for the LLM, not as structured numeric data yet.
 - **Authoritative for**: reported US company financial figures, per `CLAUDE.md` §4 — prefer this
   over any third-party aggregator once fundamentals/ratios work (Phase 2) begins.

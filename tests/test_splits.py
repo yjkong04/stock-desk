@@ -129,7 +129,8 @@ def test_recent_closes_and_signals_see_no_crash(conn):
     splits.store_prices(conn, rows, D27)
     assert {round(c["close"], 6) for c in db.recent_closes(conn, "AAA", D27, 60)} == {100}
     assert {round(c["close"], 6) for c in db.recent_closes(conn, "AAA", D23, 60)} == {1000}
-    assert signals.compute_for_ticker(conn, "AAA", D27)["drawdown_from_recent_high"] == 0
+    sig = signals.compute_for_ticker(conn, "AAA", D27)
+    assert sig is not None and sig["drawdown_from_recent_high"] == 0
     # No price on the split day itself: the older close is restated.
     conn.execute("DELETE FROM prices WHERE date>='2026-11-24'")
     assert db.latest_close_on_or_before(conn, "AAA", D24) == pytest.approx(100)

@@ -68,7 +68,8 @@ def test_first_run_creates_proposal(env):
     assert p["ticker"] == "AAA" and p["status"] == "pending" and p["late"] == 0
     assert p["as_of_date"] == "2026-11-24"
     assert c.execute("SELECT COUNT(*) FROM equity").fetchone()[0] == 1
-    assert db.latest_digest(c)["text"] == "Quiet night."
+    digest = db.latest_digest(c)
+    assert digest is not None and digest["text"] == "Quiet night."
     assert db.latest_macro(c)["DGS10"]["value"] == 4.2
     assert (env.raw / "2026-11-24" / "ticker_AAA.json").exists()
     assert env.messages == ["1 proposal waiting for you."]

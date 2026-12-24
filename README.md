@@ -157,7 +157,9 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | Fund fees on Holdings | Add rows to `data/expense_ratios.csv` (`ticker,expense_ratio_pct`) |
 | Claude usage | Roughly one Sonnet call per ticker plus one Opus call per night; trim the watchlist if you hit limits |
 | Turn the schedule off (macOS) | `launchctl bootout gui/$(id -u)/com.stockdesk.nightly && rm ~/Library/LaunchAgents/com.stockdesk.nightly.plist` |
-| Run tests | `uv run pytest -q` |
+| Run tests | `uv run pytest -q` (offline; no API keys needed) |
+| Check types | `uv run pyright` |
+| Checks on GitHub | `.github/workflows/checks.yml` runs both on every pull request and every push to `main` |
 
 ## Agentic development workflow
 
@@ -194,7 +196,9 @@ otherwise only live in a chat transcript.
   ignored for the night and the Run log says so. Fractional shares left by a reverse split are kept, not
   paid out in cash. Details: `docs/decisions/0008-stock-splits.md`.
 - Dividends aren't credited, in the paper portfolio or in SPY's side of the comparison.
-- Insider trades are listed as Form 4 filings (date and link), not parsed amounts.
+- Insider trades come from Form 4 filings. One that can't be read, and any past the newest 40 per ticker in
+  a night, shows only its date and link. Corrected filings (Form 4/A) aren't included. The SEC uses the
+  same codes for open-market and private trades, so the two can't be told apart.
 - Free news gives headlines and short summaries, not full articles.
 - The scheduled run needs your machine awake until it finishes (about 20 minutes for 20 tickers). If the Mac sleeps
   partway, the tickers it was analyzing can fail. Missed nights show as "Missed" on the Brief.

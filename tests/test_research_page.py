@@ -83,7 +83,9 @@ def test_relative_return_vs_benchmark_marks_adjusted_when_both_series_have_it():
                       {"date": "2026-01-02", "close": 220.0, "adj_close": 217.8}]
     rel, used_adj = r.relative_return_vs_benchmark(ticker_rows, benchmark_rows)
     assert used_adj is True
-    assert rel == pytest.approx(metrics.total_return([95.0, 104.5]) - metrics.total_return([198.0, 217.8]))
+    ticker_return, benchmark_return = metrics.total_return([95.0, 104.5]), metrics.total_return([198.0, 217.8])
+    assert ticker_return is not None and benchmark_return is not None
+    assert rel == pytest.approx(ticker_return - benchmark_return)
 
 
 def test_format_ratio_value_percent_vs_multiple():

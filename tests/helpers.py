@@ -47,6 +47,10 @@ class FakeResponse:
     def __init__(self, text: str = "", json_data=None, status: int = 200):
         self.text, self._json, self.status_code = text, json_data, status
 
+    @property
+    def content(self) -> bytes:
+        return self.text.encode()
+
     def json(self):
         return self._json
 
@@ -91,3 +95,13 @@ class FakeYahoo:
                 rows.append({"ticker": t, "date": d.isoformat(), "open": price, "close": price,
                              "adj_close": price, "split_ratio": happened.get(d), "source": "test"})
         return rows, []
+
+
+def fake_research_without_data(monkeypatch) -> None:
+    """For whole-app tests about other tabs: AppTest renders every tab, and the Research tab opens on the
+    first watchlist ticker, which would otherwise fetch its prices and overview live."""
+    from desk.fetch import company
+    from desk.ui.pages import research_page
+
+    monkeypatch.setattr(research_page, "_overview", lambda t: company.overview(t, loader=lambda _: {}))
+    monkeypatch.setattr(research_page, "_price_history", lambda t: [])

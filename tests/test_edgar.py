@@ -4,6 +4,7 @@ import pytest
 
 from desk.fetch import edgar
 from tests.helpers import FakeResponse, FakeSession
+from tests.test_form4 import doc, txn
 
 SUB = edgar.SUBMISSIONS_URL.format(cik=320193)
 FACTS = edgar.FACTS_URL.format(cik=320193)
@@ -211,3 +212,67 @@ def test_fundamentals_includes_stockholders_equity_and_capex():
     })).fundamentals("AAPL")
     assert f["stockholders_equity"]["value"] == 500
     assert f["capital_expenditures"]["value"] == 30
+
+
+FOLDER = "https://www.sec.gov/Archives/edgar/data/320193/00003201932600020{}/"
+
+
+def _form4_session(*responses):
+    """One Form 4 per response, linked the way the SEC links them: through the xsl viewer folder."""
+    n = len(responses)
+    routes = {
+        edgar.TICKERS_URL: FakeResponse(json_data={"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple"}}),
+        SUB: FakeResponse(json_data={"filings": {"recent": {
+            "form": ["4"] * n, "filingDate": ["2026-11-21"] * n,
+            "accessionNumber": [f"0000320193-26-00020{i}" for i in range(n)],
+            "primaryDocument": ["xslF345X05/form4.xml"] * n, "primaryDocDescription": ["FORM 4"] * n}}}),
+    }
+    routes |= {FOLDER.format(i) + "form4.xml": r for i, r in enumerate(responses)}
+    return FakeSession(routes)
+
+
+def _insider(session):
+    return edgar.Edgar("ua", session=session).filings("AAPL", since=date(2026, 11, 15))[1]
+
+
+def test_form4_amounts_come_from_raw_xml_and_link_stays_readable():
+    item, = _insider(_form4_session(FakeResponse(text=doc(txn()))))
+    assert item["url"] == FOLDER.format(0) + "xslF345X05/form4.xml"
+    assert item["amounts_parsed"] is True
+    assert item["transactions"][0]["shares"] == 1000
+
+
+def test_unreadable_form4_keeps_date_and_link_without_affecting_others():
+    bad, missing, good = _insider(_form4_session(
+        FakeResponse(text="garbage"), FakeResponse(status=404), FakeResponse(text=doc(txn()))))
+    for i, item in enumerate((bad, missing)):
+        assert item == {"form": "4", "filed": "2026-11-21", "description": "FORM 4", "amounts_parsed": False,
+                        "url": FOLDER.format(i) + "xslF345X05/form4.xml"}
+    assert good["amounts_parsed"] is True
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_stops_asking_when_the_sec_refuses(status):
+    s = _form4_session(FakeResponse(status=status), FakeResponse(text=doc(txn())))
+    assert [i["amounts_parsed"] for i in _insider(s)] == [False, False]
+    assert len(s.calls) == 3  # tickers, submissions, first Form 4
+
+
+def test_form4_fetches_are_capped(monkeypatch):
+    monkeypatch.setattr(edgar, "MAX_FORM4_FETCHES", 1)
+    items = _insider(_form4_session(*[FakeResponse(text=doc(txn()))] * 2))
+    assert [i["amounts_parsed"] for i in items] == [True, False]
+
+
+def test_requests_are_spaced_out(monkeypatch):
+    clock, sleeps = [100.0], []
+
+    def sleep(s):
+        sleeps.append(s)
+        clock[0] += s
+
+    monkeypatch.setattr(edgar, "MIN_REQUEST_INTERVAL_S", 0.2)
+    monkeypatch.setattr(edgar.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(edgar.time, "sleep", sleep)
+    _insider(_form4_session(FakeResponse(text=doc(txn()))))
+    assert sleeps == pytest.approx([0.2, 0.2])  # 3 requests, 2 gaps

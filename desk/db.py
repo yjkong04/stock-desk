@@ -7,6 +7,7 @@ import re
 import sqlite3
 from datetime import date, datetime
 from pathlib import Path
+from typing import overload
 
 from desk import clock, config
 
@@ -91,6 +92,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
 
 # --- settings -------------------------------------------------------------
+# With a string default the result is never None; the overloads let the type checker know that.
+@overload
+def get_setting(conn, key: str, default: str) -> str: ...
+@overload
+def get_setting(conn, key: str, default: None = None) -> str | None: ...
 def get_setting(conn, key: str, default: str | None = None) -> str | None:
     row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
     return default if row is None else row["value"]

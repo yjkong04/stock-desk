@@ -1,14 +1,25 @@
 """SEC EDGAR: filings, Form 4 insider filings, and XBRL fundamentals. Free and official."""
 from __future__ import annotations
 
+import re
+import threading
+import time
 from datetime import date
 
 import requests
+
+from desk.fetch import form4
+from desk.fetch.http import HttpGetter
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}"
+# The SEC allows 10 requests a second per person. The nightly job and the dashboard are separate processes
+# that can run at once, so each keeps to half of that.
+MIN_REQUEST_INTERVAL_S = 0.2
+# Each Form 4 costs one extra request. Past this many per ticker, the rest keep just their date and link.
+MAX_FORM4_FETCHES = 40
 FILING_FORMS = {"10-K", "10-Q", "8-K", "S-1", "DEF 14A"}
 FACT_TAGS = {
     "revenue": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"],
@@ -29,18 +40,35 @@ class EdgarError(RuntimeError):
     pass
 
 
+class EdgarBlocked(EdgarError):
+    """The SEC refused a request (403 or 429), usually for going too fast. Asking again makes it worse."""
+
+
 class Edgar:
-    def __init__(self, user_agent: str, session=requests):
+    def __init__(self, user_agent: str, session: HttpGetter = requests):
         if not user_agent:
             raise EdgarError("SEC_USER_AGENT is not set in .env")
         self.headers = {"User-Agent": user_agent}
         self.session = session
         self._companies: list[dict] | None = None
+        self._throttle = threading.Lock()  # Streamlit shares one client across threads
+        self._last_request: float | None = None
+
+    def _get(self, url: str):
+        with self._throttle:
+            if self._last_request is not None:
+                wait = self._last_request + MIN_REQUEST_INTERVAL_S - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+            self._last_request = time.monotonic()
+        resp = self.session.get(url, headers=self.headers, timeout=30)
+        if resp.status_code in (403, 429):
+            raise EdgarBlocked(f"SEC refused the request ({resp.status_code})")
+        resp.raise_for_status()
+        return resp
 
     def _get_json(self, url: str):
-        resp = self.session.get(url, headers=self.headers, timeout=30)
-        resp.raise_for_status()
-        return resp.json()
+        return self._get(url).json()
 
     def _load_companies(self) -> list[dict]:
         if self._companies is None:
@@ -75,6 +103,8 @@ class Edgar:
         return [{"ticker": r["ticker"], "name": r["name"]} for r in (exact + starts + contains)[:limit]]
 
     def filings(self, ticker: str, since: date) -> tuple[list[dict], list[dict]]:
+        """(regular filings, insider Form 4 filings), newest first. Each insider item also has
+        `amounts_parsed`; when True it carries form4.parse()'s `insiders` and `transactions`."""
         cik = self.cik(ticker)
         recent = self._get_json(SUBMISSIONS_URL.format(cik=cik))["filings"]["recent"]
         regular, insider = [], []
@@ -88,7 +118,20 @@ class Edgar:
                 insider.append(item)
             elif form in FILING_FORMS:
                 regular.append(item)
+        self._add_form4_details(insider, cik)
         return regular, insider
+
+    def _add_form4_details(self, items: list[dict], cik: int) -> None:
+        """Best effort: a filing that can't be fetched or parsed keeps its date and link."""
+        for item in items:
+            item["amounts_parsed"] = False
+        for item in items[:MAX_FORM4_FETCHES]:
+            try:
+                item.update(form4.parse(self._get(_raw_xml_url(item["url"])).content, cik), amounts_parsed=True)
+            except (EdgarBlocked, requests.ConnectionError, requests.Timeout):
+                return  # the next filing would fail the same way, or make a block last longer
+            except (form4.Form4Error, requests.RequestException):
+                continue
 
     def fundamentals(self, ticker: str) -> dict[str, dict]:
         """The single latest reported value per metric. A thin view over history() -- kept as its
@@ -120,6 +163,12 @@ class Edgar:
                     for end, (tag, u) in sorted(by_end.items())
                 ]
         return result
+
+
+def _raw_xml_url(url: str) -> str:
+    """The SEC links a Form 4 as .../xslF345X05/form4.xml, a web page rendered from the XML. The XML
+    itself is the same path without the xsl folder. We keep citing the readable page."""
+    return re.sub(r"/xsl[^/]*/(?=[^/]+$)", "/", url)
 
 
 def _span_days(period: dict) -> int | None:

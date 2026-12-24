@@ -10,10 +10,12 @@ from __future__ import annotations
 import io
 import logging
 from datetime import date, timedelta
-from typing import Protocol
+from typing import Protocol, cast
 
 import pandas as pd
 import requests
+
+from desk.fetch.http import HttpGetter
 
 STOOQ_URL = "https://stooq.com/q/d/l/"
 
@@ -22,8 +24,8 @@ log = logging.getLogger(__name__)
 
 class PriceProvider(Protocol):
     """A single-ticker daily-price fetcher: given a ticker and a date range, returns a list of
-    {"ticker","date","open","close","adj_close","source"} rows (adj_close may be None), plus "split_ratio" on every row if it reports splits, or an
-    empty list on total failure -- never raises. `fetch_stooq` already conforms to this shape;
+    {"ticker","date","open","close","adj_close","source"} rows (adj_close may be None), plus
+    "split_ratio" on every row if the source reports splits, or an empty list on total failure -- never raises. `fetch_stooq` already conforms to this shape;
     `fetch_yfinance_single` below is a single-ticker wrapper around the batch `fetch_yfinance`
     call that also conforms. A future provider (e.g. Tiingo, see
     docs/decisions/0003-historical-price-provider.md) should implement this same shape.
@@ -60,7 +62,8 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
             if t not in df.columns.get_level_values(0):
                 failed.append(t)
                 continue
-            sub = df[t]
+            # With two-level columns, df[ticker] is that ticker's whole table, not a single column.
+            sub = cast(pd.DataFrame, df[t])
         else:
             sub = df
         # Taken before incomplete rows are dropped: a split can land on a day without a price.
@@ -70,9 +73,9 @@ def frame_to_rows(df: pd.DataFrame, tickers: list[str], source: str) -> tuple[li
             failed.append(t)
             continue
         has_adj = "Adj Close" in sub.columns
-        for idx, r in sub.iterrows():
+        for day, (idx, r) in zip(pd.to_datetime(sub.index), sub.iterrows()):
             adj = r["Adj Close"] if has_adj else None
-            row = {"ticker": t, "date": pd.Timestamp(idx).date().isoformat(),
+            row = {"ticker": t, "date": day.date().isoformat(),
                    "open": float(r["Open"]), "close": float(r["Close"]),
                    "adj_close": float(adj) if pd.notna(adj) else None, "source": source}
             if ratios is not None:
@@ -86,6 +89,9 @@ def fetch_yfinance(tickers: list[str], start: date, end: date) -> tuple[list[dic
 
     df = yf.download(tickers, start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(),
                      auto_adjust=False, actions=True, progress=False, group_by="ticker", threads=False)
+    if df is None:
+        # fetch_prices catches this and falls back to Stooq, as it does for any other yfinance failure.
+        raise RuntimeError("yfinance returned no data")
     return frame_to_rows(df, tickers, "yfinance")
 
 
@@ -97,7 +103,7 @@ def fetch_yfinance_single(ticker: str, start: date, end: date) -> list[dict]:
     return [] if ticker in failed else rows
 
 
-def fetch_stooq(ticker: str, start: date, end: date, session=requests) -> list[dict]:
+def fetch_stooq(ticker: str, start: date, end: date, session: HttpGetter = requests) -> list[dict]:
     # Already matches PriceProvider's (ticker, start, end) -> list[dict] shape. Can still raise
     # on an HTTP error (callers like fetch_prices already wrap it in try/except for that).
     resp = session.get(STOOQ_URL, params={"s": f"{ticker.lower()}.us", "i": "d",

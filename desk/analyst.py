@@ -93,6 +93,9 @@ Rules:
 - If missing_data is not empty, say so in the summary and lower your confidence.
 - quant_signals and signal_alerts (if present) are computed from price history, not fetched text: they can
   inform your view but are never citable evidence (evidence needs a URL that was actually fetched).
+- insider_filings: open_market_buy and open_market_sell are the insider's own trades. grant, option_exercise
+  and tax_withholding are routine pay events, not a view on the stock; never count them as buying or selling.
+  amounts_parsed false means the amounts are unknown, not zero. Cite the filing's url.
 - summary: 2-3 plain-English sentences on what changed since previous_summaries.
 $sources_rule
 Return only JSON that matches the provided schema.
@@ -174,7 +177,7 @@ def build_prompt(ticker: str, data: dict, portfolio: dict, past_summaries: list[
     return PROMPT.substitute(max_pct=config.MAX_POSITION_PCT, sources_rule=sources_rule, data=_dumps(payload))
 
 
-def _trade_shape_only(e: Exception) -> bool:
+def _trade_shape_only(e: Exception | None) -> bool:
     if not isinstance(e, ValidationError):
         return False
     errs = e.errors()
@@ -193,7 +196,7 @@ def analyze_ticker(ticker: str, data: dict, portfolio: dict, past_summaries: lis
             return TickerAnalysis.model_validate(payload)
         except (ValidationError, json.JSONDecodeError, TypeError) as e:
             last = e
-    if _trade_shape_only(last):
+    if _trade_shape_only(last) and isinstance(payload, dict):
         # Everything else in the answer was valid; only the trade lacked a size or evidence. Keep it as a hold.
         try:
             hold = TickerAnalysis.model_validate(dict(payload, action="hold", size_pct=0.0))

@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import requests
 
+from desk.fetch.http import HttpGetter
+
 FRED_URL = "https://api.stlouisfed.org/fred/series/observations"
 
 
-def fred_latest(series_ids: list[str], api_key: str, session=requests, n: int = 2) -> tuple[list[dict], list[str]]:
+def fred_latest(series_ids: list[str], api_key: str, session: HttpGetter = requests,
+                n: int = 2) -> tuple[list[dict], list[str]]:
     if not api_key:
         return [], list(series_ids)
     rows: list[dict] = []
