@@ -44,8 +44,10 @@ def test_seeded_watchlist_survives_corrupt_data_and_escapes(tmp_path, monkeypatc
     from streamlit.testing.v1 import AppTest
 
     from desk import config, db
+    from tests.helpers import fake_research_without_data
 
     _paths(tmp_path, monkeypatch)
+    fake_research_without_data(monkeypatch)
     conn = db.connect(config.DB_PATH)
     now = datetime(2026, 11, 25, 5, 0, tzinfo=timezone.utc)
     tickers = [f"T{chr(65 + i)}" for i in range(25)]
