@@ -131,13 +131,17 @@ def get_research_notes(conn, ticker: str) -> str:
     return "" if row is None else row["notes"]
 
 
-def save_research_notes(conn, ticker: str, notes: str, now: datetime) -> None:
-    conn.execute(
+def save_research_notes(conn, ticker: str, notes: str, now: datetime, replacing: str) -> bool:
+    """Saves only if the stored notes still read `replacing` ("" if there were none), the text the writer
+    started from. Returns False, changing nothing, if another window has saved something else since."""
+    saved = conn.execute(
         "INSERT INTO research_notes (ticker, notes, updated_at) VALUES (?, ?, ?) "
-        "ON CONFLICT(ticker) DO UPDATE SET notes=excluded.notes, updated_at=excluded.updated_at",
-        (ticker.strip().upper(), notes, clock.iso(now)),
-    )
+        "ON CONFLICT(ticker) DO UPDATE SET notes=excluded.notes, updated_at=excluded.updated_at "
+        "WHERE research_notes.notes = ?",
+        (ticker.strip().upper(), notes, clock.iso(now), replacing),
+    ).rowcount > 0
     conn.commit()
+    return saved
 
 
 # --- watchlist ------------------------------------------------------------
@@ -148,15 +152,21 @@ def normalize_ticker(ticker: str) -> str:
     return t
 
 
+def _dashed_share_class(ticker: str) -> str:
+    """BRK.B -> BRK-B, the spelling Yahoo and the SEC use. Other endings are left alone: ".L" or ".TO" is a foreign
+    exchange, not a share class. Only for following a stock: data stored under a dotted ticker keeps its name."""
+    return re.sub(r"\.([ABC])$", r"-\1", ticker)
+
+
 def active_watchlist(conn) -> list[str]:
     return [r["ticker"] for r in conn.execute(
         "SELECT ticker FROM watchlist WHERE active=1 ORDER BY added_at, ticker")]
 
 
 def add_ticker(conn, ticker: str, now: datetime, max_active: int = config.MAX_WATCHLIST) -> str:
-    t = normalize_ticker(ticker)
+    t = _dashed_share_class(normalize_ticker(ticker))
     active = active_watchlist(conn)
-    if t in active:
+    if t in {_dashed_share_class(a) for a in active}:  # also matches an older BRK.B
         return t
     if len(active) >= max_active:
         raise ValueError(f"The watchlist is full ({max_active} tickers). Remove one first.")

@@ -47,10 +47,6 @@ class Dashboard:
         """Open a section by its name, from the top row or else from the "More" menu."""
         if not (self._press(section) or (self._press("More") and self._press(section))):
             raise AssertionError(f"There is no way to open the {section!r} section.")
-        # Choosing the page that is already open leaves the menu open, covering the page.
-        if self.page.locator("[data-testid=stPopoverBody]:visible").count():
-            self.page.keyboard.press("Escape")
-            self.settle()
 
     def _press(self, name: str) -> bool:
         starts_with = re.compile(rf"^\W*{re.escape(name)}\b", re.IGNORECASE)

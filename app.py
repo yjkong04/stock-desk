@@ -74,9 +74,10 @@ def nav(current: Page) -> None:
         for page in MAIN:
             with st.container(key=f"nav-{'on' if page is current else 'off'}-{page.url}", width="content"):
                 st.page_link(LINKS[page.url], label=page.title)
-        # The key changes with the page, so the menu closes after a choice.
+        # A new key on every run closes the menu after a choice, even if the choice is the page already open.
+        run = st.session_state["nav-run"] = st.session_state.get("nav-run", 0) + 1
         with st.container(key=f"nav-{'on' if in_more else 'off'}-more", width="content"):
-            with st.popover("More", key=f"more-{current.url}", type="tertiary"):
+            with st.popover("More", key=f"more-{run}", type="tertiary"):
                 for group, pages in MORE.items():
                     show(f'<p class="sd-label">{esc(group)}</p>')
                     for page in pages:

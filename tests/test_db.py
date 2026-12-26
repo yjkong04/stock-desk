@@ -26,10 +26,40 @@ def test_schema_creates_all_tables(conn):
 
 def test_research_notes_roundtrip(conn):
     assert db.get_research_notes(conn, "AAA") == ""
-    db.save_research_notes(conn, "aaa", "Thesis v1", NOW)
+    assert db.save_research_notes(conn, "aaa", "Thesis v1", NOW, replacing="")
     assert db.get_research_notes(conn, "AAA") == "Thesis v1"
-    db.save_research_notes(conn, "AAA", "Thesis v2", NOW)
+    assert db.save_research_notes(conn, "AAA", "Thesis v2", NOW, replacing="Thesis v1")
     assert db.get_research_notes(conn, "AAA") == "Thesis v2"
+
+
+def test_research_notes_are_not_replaced_if_they_changed_meanwhile(conn):
+    db.save_research_notes(conn, "AAA", "Newer", NOW, replacing="")
+    assert not db.save_research_notes(conn, "AAA", "Older draft", NOW, replacing="")
+    assert db.get_research_notes(conn, "AAA") == "Newer"
+
+
+@pytest.mark.parametrize("typed, stored", [("brk.b", "BRK-B"), ("BRK-B", "BRK-B"), ("BF.A", "BF-A"),
+                                           ("VOD.L", "VOD.L"), ("SHOP.TO", "SHOP.TO"), ("AAPL", "AAPL")])
+def test_following_a_share_class_uses_one_spelling(conn, typed, stored):
+    assert db.add_ticker(conn, typed, NOW) == stored
+
+
+def test_notes_saved_under_a_dotted_ticker_stay_reachable():
+    assert db.normalize_ticker("brk.b") == "BRK.B"
+
+
+def test_one_company_is_followed_once_however_it_is_typed(conn):
+    db.add_ticker(conn, "BRK.B", NOW)
+    db.add_ticker(conn, "BRK-B", NOW)
+    assert db.active_watchlist(conn) == ["BRK-B"]
+
+
+def test_a_dotted_ticker_from_before_still_counts_as_followed_and_can_be_removed(conn):
+    conn.execute("INSERT INTO watchlist (ticker, added_at, active) VALUES ('BRK.B', '2026-01-01', 1)")
+    db.add_ticker(conn, "BRK-B", NOW)
+    assert db.active_watchlist(conn) == ["BRK.B"]
+    db.remove_ticker(conn, "BRK.B")
+    assert db.active_watchlist(conn) == []
 
 
 def test_settings_roundtrip(conn):

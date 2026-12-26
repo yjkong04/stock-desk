@@ -50,6 +50,13 @@ stock, but not locked in, moved to the next stock if the first was decided in an
 would have locked in a pick nobody chose. PR 16 fixes it. The routine checks now repeat those steps: they pass
 all 124 on PR 16, and fail only that one on main without it.
 
+## Second check of the ten pages, 2026-12-26
+
+Verdict: FAIL, because Research notes saved from an older window silently replaced newer ones, and a draft
+looked like a saved note. Both are fixed, with repeated axis labels, raw field names in the Trend menu, wrong
+help text, BRK.B and BRK-B counting as two companies, and a More menu that stayed open. The routine checks
+now cover the notes and the menu, and fail on the version from before the fixes.
+
 ## Found in the real app
 
 Reported by the verifier. None are fixed in this change:
@@ -57,12 +64,11 @@ Reported by the verifier. None are fixed in this change:
 - Research, and the valuation score: Price/Sales, Price/Earnings and Price/Free cash flow divided by the
   latest *quarter*. Fixed in PR 14, and the routine checks now include the three correct figures.
 - Research: the trend chart's "Trailing twelve months" option skips the fourth quarter, which companies don't
-  file separately. It also repeats axis labels.
+  file separately.
 - Research: a stock with only price data can score 94.7 out of 100, with no warning beside the number.
 - Play, at phone width: Yes or No in the list of open calls only colors the button. The ticket is off screen.
 - Screening: "Add to watchlist" says it added a stock that was already followed.
 - Models: the footnote discusses both models' accuracy even when neither has a scored prediction.
-- "More": choosing the page that is already open leaves the menu open over it.
 - Small: BRVO's average cost shows as $50.03 and its trade as $50.02 (both round $50.025).
 
 ## Limits

@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from desk import scoring, valuation
 from desk.ui import charts, components as c, theme
@@ -167,3 +168,22 @@ def test_a_one_week_chart_labels_each_day_once():
     df = pd.DataFrame({"date": pd.date_range("2026-12-16", periods=6), "portfolio_value": range(6), "spy_value": range(6)})
     ticks = charts.equity_chart(df).to_dict()["layer"][0]["encoding"]["x"]["axis"]["values"]
     assert [t["date"] for t in ticks] == [16, 17, 18, 19, 20, 21]
+
+
+@pytest.mark.parametrize("values, decimals, letter", [
+    ([1.8e9, 1.85e9, 2.0e9], 2, "B"), ([880e6, 900e6], 0, "M"), ([170e6, 172e6], 1, "M"),
+    ([-3e9, 5e9], 0, "B"), ([5e8, 5e8], 2, "M"), ([1.0, 9.0], 0, "")])
+def test_trend_axis_labels_have_enough_decimals_to_differ(values, decimals, letter):
+    label = charts._dollar_label(pd.Series(values))
+    assert f"$,.{decimals}f" in label and label.endswith(f"'{letter}'")
+
+
+def test_trend_chart_labels_each_period_once():
+    df = pd.DataFrame({"period_end": ["2026-06-30", "2026-09-30"], "value": [3.6e9, 3.7e9], "form": "10-Q"})
+    assert len(charts.fundamentals_trend_chart(df).to_dict()["encoding"]["x"]["axis"]["values"]) == 2
+
+
+def test_every_reported_figure_has_a_plain_name_in_the_trend_menu():
+    from desk.fetch.edgar import FACT_TAGS
+    from desk.ui.pages.research_page import TREND_LABELS
+    assert set(FACT_TAGS) <= set(TREND_LABELS)

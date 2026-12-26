@@ -1,6 +1,8 @@
 """Altair chart presets: thin lines, green for the subject and blue for SPY or whoever it is compared with."""
 from __future__ import annotations
 
+import math
+
 import altair as alt
 import pandas as pd
 
@@ -88,15 +90,31 @@ def price_chart(df: pd.DataFrame):
     return _style(chart)
 
 
+def _dollar_label(values: pd.Series) -> str:
+    """A Vega expression for axis labels such as $1.95B, with just enough decimals that neighbors differ."""
+    largest = values.abs().max()
+    size, letter = next(((n, s) for n, s in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")) if largest >= n), (1, ""))
+    step = (values.max() - values.min()) / 4 / size  # about four labels
+    decimals = max(0, -math.floor(math.log10(step))) if step > 0 else 2
+    return f"format(datum.value / {size:.0f}, '$,.{decimals}f') + '{letter}'"
+
+
+def _period_axis(dates: pd.Series):
+    """Month-and-year labels. With few periods Vega adds ticks inside a month, which would print it twice, so
+    each period gets exactly one tick."""
+    days = sorted(set(dates))
+    if len(days) > 8:
+        return alt.Axis(format="%b %Y", labelAngle=0)
+    return alt.Axis(format="%b %Y", labelAngle=0, values=[alt.DateTime(year=d.year, month=d.month, date=d.day) for d in days])
+
+
 def fundamentals_trend_chart(df: pd.DataFrame):
     """One reported fundamentals metric's full history -- a point per filed period, not a
     continuous daily series like price_chart, so points are marked explicitly."""
     d = df.assign(period_end=pd.to_datetime(df["period_end"]))
     chart = alt.Chart(d).mark_line(strokeWidth=2, color=TOKENS["gain"], point=True).encode(
-        x=alt.X("period_end:T", axis=alt.Axis(format="%b %Y", labelAngle=0)),
-        y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(
-            # The axis writes billions as "G"; dollars are read as "B", like the rest of the page.
-            labelExpr="replace(format(datum.value, '$,.2s'), 'G', 'B')")),
+        x=alt.X("period_end:T", axis=_period_axis(d["period_end"])),
+        y=alt.Y("value:Q", scale=alt.Scale(zero=False), axis=alt.Axis(labelExpr=_dollar_label(d["value"]))),
         tooltip=[alt.Tooltip("period_end:T", title="Period end", format="%b %d, %Y"),
                  alt.Tooltip("value:Q", title="Value", format="$,.0f"),
                  alt.Tooltip("form:N", title="Form")],
