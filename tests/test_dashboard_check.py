@@ -3,6 +3,7 @@
 The browser part isn't run here, because CI has no browser. Run `python -m scripts.dashboard_check run`.
 """
 import re
+import shutil
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -52,6 +53,46 @@ def test_stop_refuses_folders_it_did_not_make(tmp_path):
     with pytest.raises(sandbox.SandboxError):
         sandbox.stop(tmp_path)
     assert tmp_path.exists()
+
+
+def test_stop_keeps_only_the_evidence(small_app):
+    box = sandbox.copy_app(small_app)
+    box.evidence.mkdir()
+    (box.evidence / "after.png").write_text("screenshot")
+    try:
+        sandbox.stop(box.home)
+        assert [p.name for p in box.home.iterdir()] == ["evidence"]
+        assert (box.evidence / "after.png").read_text() == "screenshot"
+    finally:
+        shutil.rmtree(box.home)
+
+
+def test_stop_deletes_an_empty_evidence_folder(small_app):
+    box = sandbox.copy_app(small_app)
+    box.evidence.mkdir()
+    sandbox.stop(box.home)
+    assert not box.home.exists()
+
+
+def test_version_names_the_commit_and_any_uncommitted_changes(small_app):
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(small_app), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                               "-c", "commit.gpgsign=false", *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    assert sandbox.describe_version(small_app) == "code with no commit"
+    git("add", "-A")
+    git("commit", "-q", "-m", "first")
+    commit = git("rev-parse", "HEAD")
+    assert sandbox.describe_version(small_app) == commit
+    (small_app / "brand_new.py").write_text("")
+    assert sandbox.describe_version(small_app) == f"{commit} plus uncommitted changes"
+
+    box = sandbox.copy_app(small_app)
+    try:
+        assert sandbox.describe_version(box.app) == "a throwaway copy, not a commit"
+    finally:
+        sandbox.stop(box.home)
 
 
 def test_settings_blank_out_real_keys_and_folders(tmp_path, monkeypatch):

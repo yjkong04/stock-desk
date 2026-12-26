@@ -18,20 +18,25 @@ def main() -> int:
                        ("copy", "only copy the code, for planting a bug in")):
         command = commands.add_parser(name, help=text)
         command.add_argument("--source", type=Path, default=REPO, help="the code to check (default: this folder)")
-    stop = commands.add_parser("stop", help="stop a copy and delete it")
+    stop = commands.add_parser("stop", help="stop a copy and delete it, except its evidence folder")
     stop.add_argument("home", type=Path)
     args = parser.parse_args()
 
     try:
         if args.command == "stop":
+            evidence = sandbox.load(args.home).evidence
             sandbox.stop(args.home)
+            if evidence.is_dir():
+                print(f"evidence kept in: {evidence}")
             return 0
         if args.command == "copy":
             print(sandbox.copy_app(args.source).app)
             return 0
+        print(f"checking: {sandbox.describe_version(args.source)}", flush=True)
         box = sandbox.start(args.source)
         if args.command == "start":
-            print(f"url: {box.url}\nfolder: {box.home}\nfacts: {box.home / 'FACTS.md'}\n"
+            box.evidence.mkdir()
+            print(f"url: {box.url}\nfolder: {box.home}\nfacts: {box.home / 'FACTS.md'}\nevidence: {box.evidence}\n"
                   f"stop with: python -m scripts.dashboard_check stop {box.home}")
             return 0
         from scripts.dashboard_check import checks  # needs Playwright; the other commands don't

@@ -116,8 +116,19 @@ Do not ask for approval on routine, reversible development activity.
 
 ### Git and commits
 
-- Branches: `main` (stable), `feature/...`, `fix/...`, `docs/...`. Agents never push to `main`;
-  the orchestrator owns integration and merging. Subagents report their work back rather than
+- Branches: `main` (stable), `feature/...`, `fix/...`, `docs/...`.
+- **Finish the job.** "Commit and push" means: commit, push, open a pull request if the work is on a branch,
+  and leave the local checkout on an up-to-date `main`. Don't hand Yejin those steps. Use one branch and one
+  pull request per task, reuse them for follow-ups, and delete the branch once it's merged.
+- **Agents may merge or push to `main`** once `dashboard-verifier`, which didn't write the code, has checked
+  that exact commit in a live browser and reported PASS. FAIL, BLOCKED or no report means no. Verify again
+  if the code changes, or if a merge or rebase brings in other code changes.
+- **Old bugs don't block a merge.** A problem that the verifier also reproduces on `main` goes in its report
+  as "Already on main". Anything new, or worse than on `main`, is a FAIL. Only the verifier can decide this.
+- **Who merges:** agents merge small fixes themselves after a PASS and passing CI. New features, anything on
+  the "Ask before" list, and changes to `CLAUDE.md` or `.claude/` wait for Yejin to review the pull request.
+- Docs-only changes skip the verifier. `CLAUDE.md` and `.claude/` aren't docs: they change how agents behave.
+- The orchestrator owns integration and merging. Subagents report their work back rather than
   committing independently, to avoid fragmented history.
 - Conventional Commits (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`).
 - Commit at the smallest independently-correct-and-verified unit — typically several commits per
