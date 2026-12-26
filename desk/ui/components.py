@@ -42,6 +42,9 @@ def _neg(x: float, places: int) -> bool:
 
 
 def fmt_money(x: float, cents: bool = True) -> str:
+    # Dividing a cost by a share count can turn an exact $50.025 into 50.02500000000001. Dropping that error
+    # first means the same price is rounded the same way everywhere.
+    x = round(x, 8)
     places = 2 if cents or abs(x) < 10 else 0
     return f"{MINUS if _neg(x, places) else ''}${abs(x):,.{places}f}"
 
@@ -50,8 +53,9 @@ def fmt_signed_money(x: float) -> str:
     return f"{MINUS if _neg(x, 2) else '+'}${abs(x):,.2f}"
 
 
-def fmt_pct(x: float) -> str:
-    return f"{MINUS if _neg(x * 100, 2) else '+'}{abs(x) * 100:.2f}%"
+def fmt_pct(x: float, change: bool = True) -> str:
+    """A change gets a plus or minus sign. A level, such as a margin or an accuracy, gets only a minus."""
+    return f"{MINUS if _neg(x * 100, 2) else '+' if change else ''}{abs(x) * 100:.2f}%"
 
 
 def fmt_big_money(x: float) -> str:

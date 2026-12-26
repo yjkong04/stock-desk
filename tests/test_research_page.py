@@ -90,7 +90,12 @@ def test_relative_return_vs_benchmark_marks_adjusted_when_both_series_have_it():
 
 
 def test_format_ratio_value_percent_vs_multiple():
-    assert r.format_ratio_value("net_margin", 0.15) == "+15.00%"
+    assert r.format_ratio_value("net_margin", 0.15) == "15.00%"
+    assert r.format_ratio_value("net_margin", -0.05) == "−5.00%"
+    assert r.format_ratio_value("revenue_yoy_growth", 0.15) == "+15.00%"
+    assert r.format_score_metric_value("volatility_21d_annualized", 0.1067) == "10.67%"
+    assert r.format_score_metric_value("drawdown_from_recent_high", 0.0) == "0.00%"
+    assert r.format_score_metric_value("momentum_21d", 0.05) == "+5.00%"
     assert r.format_ratio_value("price_to_sales", 2.5) == "2.50x"
 
 

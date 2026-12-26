@@ -37,6 +37,13 @@ def test_money_and_percent_formatting():
     assert c.fmt_money(-0.004) == "$0.00"
     assert c.fmt_pct(-0.00001) == "+0.00%"
     assert c.fmt_signed_money(-0.004) == "+$0.00"
+    assert c.fmt_pct(0.8427, change=False) == "84.27%"
+    assert c.fmt_pct(-0.05, change=False) == f"{MINUS}5.00%"
+
+
+def test_the_same_price_is_rounded_the_same_way_after_arithmetic():
+    """An average cost is a division, which can leave a tiny error on an exact half cent."""
+    assert c.fmt_money(50.02500000000001) == c.fmt_money(50.025)
 
 
 def test_dates_and_times():

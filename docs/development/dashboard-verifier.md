@@ -70,7 +70,7 @@ Reported by the verifier. None are fixed in this change:
 - Play, at phone width: Yes or No in the list of open calls only colors the button. The ticket is off screen.
 - Screening: "Add to watchlist" says it added a stock that was already followed.
 - Models: the footnote discusses both models' accuracy even when neither has a scored prediction.
-- Small: BRVO's average cost shows as $50.03 and its trade as $50.02 (both round $50.025).
+- Small: BRVO's average cost shows as $50.03 and its trade as $50.02 (both round $50.025). Fixed: both show $50.02.
 
 ## Limits
 
