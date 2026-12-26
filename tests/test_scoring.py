@@ -135,6 +135,21 @@ def test_compute_score_missing_category_renormalizes():
     assert result["composite"] is not None
 
 
+@pytest.mark.parametrize("scored, has_composite", [(1, False), (2, False), (3, True), (4, True), (5, True)])
+def test_composite_needs_three_scored_categories(scored, has_composite):
+    keep = list(scoring.CATEGORY_METRICS)[-scored:]  # the last one is price-only, like CHRL in the bug report
+    company_metrics = {k: v for k, v in _full_company_metrics().items()
+                       if any(k in scoring.CATEGORY_METRICS[c] for c in keep)}
+
+    result = scoring.compute_score(company_metrics, {})
+
+    assert (result["composite"] is not None) is has_composite
+    weights = [c["weight"] for c in result["categories"].values()]
+    assert sum(weights) == pytest.approx(1.0 if has_composite else 0.0, abs=0.001)
+    # What could be scored is still there, with or without a composite.
+    assert {name for name, c in result["categories"].items() if c["score"] is not None} == set(keep)
+
+
 def test_compute_score_one_peer_falls_back_to_threshold():
     company_metrics = {"net_margin": 0.10}
     peers = {"PEER_A": {"net_margin": 0.05}}  # only 1 peer, below MIN_SECTOR_PEERS

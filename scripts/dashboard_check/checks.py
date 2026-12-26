@@ -247,6 +247,8 @@ def research_another(dash: Dashboard) -> None:
     text = dash.text()
     need("Charlie Chips Inc" in text, "typing chrl didn't open Charlie Chips Inc")
     need(shows(text, "+10.00%"), "CHRL's total return should be +10.00% (100 to 110 in today's shares)")
+    need("Not enough data for an overall score" in text and "Out of 100" not in text,
+         "CHRL has prices but no financial statements, so it shouldn't get an overall score")
 
 
 def notes_are_kept(dash: Dashboard, note: str) -> None:

@@ -20,6 +20,7 @@ Weights must be configurable, not hardcoded.
 - Show individual category scores, not just the composite.
 - Explain the metrics contributing to each category score.
 - Display missing information explicitly rather than silently dropping it from the average.
+- Give no composite when fewer than three of the five categories can be scored. Show the ones that can.
 - Normalize metrics appropriately; account for sector differences (a valuation multiple isn't
   comparable across industries without saying so).
 - Avoid double-counting highly correlated metrics.

@@ -23,6 +23,8 @@ never scored as 0 or filled with an average -- it is simply absent from the
 output. The same rule applies one level up: a category with zero computable
 metrics scores `None` and is dropped from the composite, with the remaining
 categories' weights re-normalized to fill the gap (decision 0005, decision 3).
+With fewer than `MIN_CATEGORIES` categories left there is no composite at all
+(decision 0005, decision 4).
 """
 from __future__ import annotations
 
@@ -117,6 +119,11 @@ CATEGORY_LABELS: dict[str, str] = {
 # back to the absolute threshold curve instead of a percentile rank -- a
 # percentile against 0 or 1 peers isn't a meaningful comparison.
 MIN_SECTOR_PEERS = 2
+
+# With fewer scored categories than this there is no composite: one or two
+# categories aren't an overall view of a company. A chosen cut-off (a majority
+# of the five), not one fitted to data.
+MIN_CATEGORIES = 3
 
 
 def percentile_score(value: float, peer_values: list[float], higher_is_better: bool) -> float:
@@ -228,8 +235,11 @@ def compute_score(company_metrics: dict[str, float], peer_metrics_by_ticker: dic
     scores (v1 scope per decision 0005 -- no per-metric sub-weights yet). A
     category with zero computable metrics scores None and is excluded from
     the composite; the remaining categories' CATEGORY_WEIGHTS are
-    re-normalized to sum to 1 across just the present categories. If every
-    category is None, the composite is None.
+    re-normalized to sum to 1 across just the present categories.
+
+    With fewer than MIN_CATEGORIES scored categories, the composite is None
+    and every weight stays 0. The categories that do have data keep their
+    scores, so the caller can still show them.
     """
     categories: dict[str, dict] = {}
     category_raw_scores: dict[str, float] = {}
@@ -252,13 +262,13 @@ def compute_score(company_metrics: dict[str, float], peer_metrics_by_ticker: dic
         categories[category] = {
             "label": CATEGORY_LABELS[category],
             "score": category_score,
-            "weight": 0.0,  # filled in below once we know which categories are present
+            "weight": 0.0,  # filled in below if enough categories are present
             "metrics": metrics,
         }
 
     present_weight_sum = sum(CATEGORY_WEIGHTS[c] for c in category_raw_scores)
     composite = None
-    if present_weight_sum > 0:
+    if len(category_raw_scores) >= MIN_CATEGORIES:
         composite = 0.0
         for category, score in category_raw_scores.items():
             renormalized_weight = CATEGORY_WEIGHTS[category] / present_weight_sum

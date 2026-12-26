@@ -66,6 +66,7 @@ Reported by the verifier. None are fixed in this change:
 - Research: the trend chart's "Trailing twelve months" option skips the fourth quarter, which companies don't
   file separately.
 - Research: a stock with only price data can score 94.7 out of 100, with no warning beside the number.
+  Fixed: it takes three of the five categories to get an overall score.
 - Play, at phone width: Yes or No in the list of open calls only colors the button. The ticket is off screen.
 - Screening: "Add to watchlist" says it added a stock that was already followed.
 - Models: the footnote discusses both models' accuracy even when neither has a scored prediction.

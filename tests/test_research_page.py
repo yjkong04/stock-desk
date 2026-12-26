@@ -233,6 +233,30 @@ def test_research_page_score_section_handles_missing_sector(tmp_path, monkeypatc
     assert any("Investment score" in t for t in texts)
 
 
+def test_research_page_gives_no_overall_score_from_prices_alone(tmp_path, monkeypatch):
+    """One category out of five used to become the whole score, out of 100."""
+    from desk.ui.pages import research_page
+
+    class PricesOnlyEdgar(FakeEdgar):
+        def history(self, ticker):
+            return {}
+
+    _paths(tmp_path, monkeypatch)
+    monkeypatch.setattr(research_page, "_overview", lambda t: _fake_overview(t))
+    monkeypatch.setattr(research_page, "_price_history", lambda t: _fake_price_rows(t))
+    monkeypatch.setattr(research_page, "_edgar_client", lambda: PricesOnlyEdgar())
+
+    at = open_app("Research")
+    at.text_input[0].set_value("AAPL")
+    at.run()
+    assert not at.exception
+    page = " ".join(m.value for m in at.markdown)
+    assert "Not enough data for an overall score: only 1 of 5 categories" in page
+    assert "Out of 100" not in page
+    assert "weight 100%" not in page
+    assert any(e.label == "How quantitative & risk was scored" for e in at.expander)
+
+
 def test_peer_metrics_skips_tickers_outside_focus_sector(tmp_path, monkeypatch):
     from desk import config, db
     from desk.ui.pages import research_page

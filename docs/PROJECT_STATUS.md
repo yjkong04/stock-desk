@@ -58,7 +58,8 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   `desk/scoring.py` scores each metric 0–100 via sector-relative percentile rank against
   same-sector watchlist peers (falling back to a labeled absolute-threshold curve when fewer
   than 2 peers have a usable value), never defaults a missing metric/category to 0, and
-  re-normalizes category weights around whatever's actually computable. Rendered as the first
+  re-normalizes category weights around whatever's actually computable. Gives no overall score with
+  fewer than 3 of the 5 categories. Rendered as the first
   card on the Research page. qa-reviewer caught a real bug before commit — growth-rate inputs
   weren't filtered through `edgar.quarterly_only()`, the same quarter/annual-mixing bug fixed in
   PR #1's trend chart, reintroduced via this new code path — fixed with a regression test. See
