@@ -39,7 +39,7 @@ def _metrics_row(label: str, pooled: dict) -> dict:
         "Scored": pooled["n_scored_total"],
         "MAE": f"{pooled['mae']:.4f}" if pooled["mae"] is not None else MINUS,
         "RMSE": f"{pooled['rmse']:.4f}" if pooled["rmse"] is not None else MINUS,
-        "Directional accuracy": fmt_pct(pooled["directional_accuracy"]) if pooled["directional_accuracy"] is not None else MINUS,
+        "Directional accuracy": fmt_pct(pooled["directional_accuracy"], change=False) if pooled["directional_accuracy"] is not None else MINUS,
         "Rank correlation": f"{pooled['mean_rank_correlation']:.3f}" if pooled["mean_rank_correlation"] is not None else MINUS,
     }
 

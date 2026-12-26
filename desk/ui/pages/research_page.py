@@ -294,11 +294,11 @@ def _performance_section(ticker: str) -> list[dict]:
                          f'{fmt_pct(total) if total is not None else "Not available"}</p>',
                          unsafe_allow_html=True)
         row1[1].markdown(f'<p class="sd-label">{label_with_help("Max drawdown", "max_drawdown")}</p>'
-                         f'<p class="sd-body sd-loss">{fmt_pct(drawdown)}</p>', unsafe_allow_html=True)
+                         f'<p class="sd-body sd-loss">{fmt_pct(drawdown, change=False)}</p>', unsafe_allow_html=True)
 
         row2 = st.columns(2)
         row2[0].markdown(f'<p class="sd-label">{label_with_help("21-day annualized volatility", "volatility")}</p>'
-                         f'<p class="sd-body">{fmt_pct(vol) if vol is not None else "Not enough history"}</p>',
+                         f'<p class="sd-body">{fmt_pct(vol, change=False) if vol is not None else "Not enough history"}</p>',
                          unsafe_allow_html=True)
         rel_text = fmt_pct(rel) if rel is not None else "Not available"
         rel_cls = "" if rel is None else ("sd-gain" if rel >= 0 else "sd-loss")
@@ -380,8 +380,13 @@ _CATEGORY_TITLES = {"growth": "Growth", "valuation": "Valuation", "profitability
                     "financial_health": "Financial health"}
 
 
+# Percentages that say how big something is, not how much it changed, so they get no plus sign.
+_LEVELS = {"net_margin", "operating_cash_flow_margin", "liabilities_to_assets", "volatility_21d_annualized",
+           "drawdown_from_recent_high"}
+
+
 def format_ratio_value(key: str, value: float) -> str:
-    return fmt_pct(value) if key in _PERCENT_RATIOS else f"{value:.2f}x"
+    return fmt_pct(value, change=key not in _LEVELS) if key in _PERCENT_RATIOS else f"{value:.2f}x"
 
 
 # Score-section metrics not covered by `_PERCENT_RATIOS`/`format_ratio_value` above
@@ -393,7 +398,7 @@ _SCORE_RATIO_MULTIPLES = {"price_to_sales", "cash_to_debt", "price_to_earnings",
 
 
 def format_score_metric_value(key: str, value: float) -> str:
-    return f"{value:.2f}x" if key in _SCORE_RATIO_MULTIPLES else fmt_pct(value)
+    return f"{value:.2f}x" if key in _SCORE_RATIO_MULTIPLES else fmt_pct(value, change=key not in _LEVELS)
 
 
 def _valuation_section(ticker: str, fundamentals: dict, year: dict, history: dict, market_cap: float | None) -> None:

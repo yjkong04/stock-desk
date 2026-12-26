@@ -38,6 +38,20 @@ def _paths(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
 
 
+def test_details_say_when_a_stock_has_nothing_to_show_yet(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from desk import config, db
+
+    _paths(tmp_path, monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    db.add_ticker(conn, "NEWX", datetime(2026, 11, 25, tzinfo=timezone.utc))
+    conn.close()
+
+    at = open_app("Watchlist")
+    assert not at.exception
+    assert any("No prices, filings or AI notes for NEWX yet" in m.value for m in at.markdown)
+
+
 def test_seeded_watchlist_survives_corrupt_data_and_escapes(tmp_path, monkeypatch):
     from datetime import date, datetime, timedelta, timezone
     from desk import config, db
@@ -65,6 +79,7 @@ def test_seeded_watchlist_survives_corrupt_data_and_escapes(tmp_path, monkeypatc
     assert not any("<script>" in t for t in texts)
     assert any("&lt;script&gt;" in t for t in texts)
     assert any("Couldn't read the latest filings data" in t for t in texts)
+    assert not any("No prices, filings or AI notes" in t for t in texts)  # unreadable isn't the same as none
 
     # a 26th ticker is refused with the "full" message, no crash
     at.text_input[0].set_value("ZZZ")

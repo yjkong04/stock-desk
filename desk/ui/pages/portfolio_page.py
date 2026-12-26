@@ -81,7 +81,7 @@ def render(conn, now: datetime) -> None:
                         tone=tone(ret))
              + fact_row("Compared with SPY", fmt_pct(ret - spy_ret), f"SPY: {fmt_pct(spy_ret)} over the same time",
                         tone=tone(ret - spy_ret))
-             + fact_row("Worst drop from a peak", fmt_pct(metrics.max_drawdown(eq["portfolio_value"].tolist())),
+             + fact_row("Worst drop from a peak", fmt_pct(metrics.max_drawdown(eq["portfolio_value"].tolist()), change=False),
                         "Also called max drawdown"))
 
     as_of = pd.Timestamp(last["date"]).date()

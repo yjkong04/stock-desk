@@ -168,8 +168,9 @@ def _detail(conn, ticker: str, today) -> None:
             st.altair_chart(charts.price_chart(pd.DataFrame(closes)), width="stretch")
         try:
             latest = snapshot.latest(config.RAW_DIR, f"ticker_{ticker}")
+            unreadable = False
         except (json.JSONDecodeError, OSError, ValueError):
-            latest = None
+            latest, unreadable = None, True
             show('<p class="sd-muted">Couldn\'t read the latest filings data.</p>')
         payload = latest[1] if latest else None
         data = (payload.get("data") if isinstance(payload, dict) else None) or {}
@@ -181,10 +182,11 @@ def _detail(conn, ticker: str, today) -> None:
             show('<p class="sd-label">Fundamentals (from SEC filings)</p>')
             show("".join(f'<p class="sd-body"><span class="sd-num">{esc(v)}</span> {label_with_help(label, key)} '
                          f'<span class="sd-muted">· {esc(asof)}</span></p>' for key, label, v, asof in rows))
-        for heading, rows in insider_sections(data.get("insider_filings")):
+        insiders = insider_sections(data.get("insider_filings"))
+        for heading, filings in insiders:
             show(f'<p class="sd-label">{esc(heading)}</p><ul class="sd-list">' +
                  "".join(f"<li>{esc_block(text) + ' · ' if text else ''}{link(url, label)}</li>"
-                         for text, url, label in rows) + "</ul>")
+                         for text, url, label in filings) + "</ul>")
         history = conn.execute("SELECT as_of_date, summary_json FROM summaries WHERE ticker=? "
                                "ORDER BY as_of_date DESC, id DESC LIMIT 10", (ticker,)).fetchall()
         if history:
@@ -196,6 +198,9 @@ def _detail(conn, ticker: str, today) -> None:
                     continue
                 show(f'<p class="sd-body"><span class="sd-muted">{esc(h["as_of_date"])} · </span>'
                      f'{esc_block(text)}</p>')
+        if not (closes or rows or insiders or history or unreadable):
+            show(f'<p class="sd-muted">No prices, filings or AI notes for {esc(ticker)} yet. '
+                 "New tickers are analyzed from the next nightly run.</p>")
 
 
 def _rows(conn, tickers: list[str], today) -> None:
