@@ -459,7 +459,8 @@ def _notes_section(conn, ticker: str) -> None:
         if text != saved:
             show('<p class="sd-body"><b>Not saved yet.</b> Press Save notes to keep your changes.</p>')
         else:
-            show(f'<p class="sd-muted">{"Saved." if saved else "No notes yet."}</p>')
+            # Typing reaches the app only on leaving the box, so theme.py hides this line while the box has focus.
+            show(f'<p class="sd-muted sd-saved">{"Saved." if saved else "No notes yet."}</p>')
 
 
 def render(conn, now: datetime) -> None:

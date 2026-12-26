@@ -269,6 +269,19 @@ def notes_are_kept(dash: Dashboard, note: str) -> None:
     need(kept == note, f"after reloading, the notes read {kept!r}")
 
 
+def typing_is_not_called_saved(dash: Dashboard) -> None:
+    dash.go("Research")
+    box = dash.page.get_by_role("textbox", name="Notes")
+    need("Saved." in dash.text(), "saved notes aren't labelled as saved")
+    box.press("End")
+    box.press_sequentially(" and more")
+    dash.settle()
+    need("Saved." not in dash.text(), "the page still says Saved. while unsaved text is in the box")
+    box.press("Tab")
+    dash.settle()
+    need("Not saved yet." in dash.text(), "unsaved text isn't labelled as unsaved")
+
+
 def newer_notes_survive(dash: Dashboard, box: Sandbox) -> None:
     """Two windows on one stock's notes. Saving in the older one must not replace what the newer one saved."""
     def write(window: Dashboard, note: str) -> None:
@@ -350,6 +363,7 @@ def run(box: Sandbox, shots: Path) -> Report:
         step("Research", "another ticker can be opened", lambda: research_another(dash))
         step("Research", "notes survive a reload", lambda: notes_are_kept(dash, "First note"))
         step("Research", "edited notes survive a reload", lambda: notes_are_kept(dash, "Second note"))
+        step("Research", "unsaved typing isn't called saved", lambda: typing_is_not_called_saved(dash))
         step("Research", "an older window can't replace newer notes", lambda: newer_notes_survive(dash, box))
         step("Whole app", "the More menu closes after a choice", lambda: menu_closes(dash))
         step("Practice", "a round can be played", lambda: practice_round(dash))
