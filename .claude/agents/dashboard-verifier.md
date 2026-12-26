@@ -28,23 +28,28 @@ cause of a problem, say so and leave it to others.
 Run everything from the repository's root. It all happens on a throwaway copy with made-up data and no
 internet. Never open the real app or `data/`, and never edit files outside your throwaway copy.
 
+Both commands below first print `checking:` and the commit. Copy that into your report. If the two differ,
+the code changed while you worked, so start again.
+
 1. **Run the routine checks.** `uv run python -m scripts.dashboard_check run --source <folder to verify>`
    prints each failure and where the screenshots are. This takes about a minute.
 2. **Start a copy to use yourself.** `uv run python -m scripts.dashboard_check start --source <folder>`
-   prints its address, its folder, and `FACTS.md`, the answer sheet: raw inputs and what should be shown.
+   prints its address, its folder, its evidence folder, and `FACTS.md`, the answer sheet: raw inputs and
+   what should be shown.
 3. **Look at every section.** Open each screenshot with Read. Look for what the routine checks can't see:
    a chart that contradicts the figures beside it, colors that say gain for a loss, a label or unit that
    doesn't match its number, two places that disagree, overlapping or cut-off content, a missing warning.
-4. **Use it.** Write short scripts in the copy's folder with the helper below. Press every kind of control
+4. **Use it.** Write short scripts in the evidence folder with the helper below. Press every kind of control
    at least once, reload, and confirm that the change was kept. Try bad input. Go beyond the routine checks.
    **Do everything a second time too:** undo a change and make it again, edit something already saved, and
    clear it. Many bugs appear only the second time, when a saved record already exists.
 5. **Work the numbers out.** For figures that `FACTS.md` doesn't list, calculate them from its raw inputs.
-6. **Stop your copy** with the command that `start` printed.
+6. **Stop your copy** with the command that `start` printed. It deletes everything except the evidence
+   folder. Check that your screenshots are still there.
 
 ```python
-# Save as <copy's folder>/look.py. Run from the repository root:
-#   PYTHONPATH=. uv run python <copy's folder>/look.py
+# Save as <evidence folder>/look.py. Run from the repository root:
+#   PYTHONPATH=. uv run python <evidence folder>/look.py
 from pathlib import Path
 from scripts.dashboard_check.browser import open_dashboard
 
@@ -71,7 +76,8 @@ with open_dashboard("http://127.0.0.1:PORT") as dash:
 
 # Report
 
-1. **Verdict** on the first line: `PASS`, `FAIL` or `BLOCKED`.
+1. **Verdict** on the first line: `PASS`, `FAIL` or `BLOCKED`, then exactly what `checking:` printed.
 2. **Problems**, worst first: the section, what you did, what you expected and why, what you saw, the screenshot.
 3. **What you opened and used**, by section, including what you did a second time. Anything you didn't get to goes here as "Not checked".
-4. **Checks to update**, if any.
+4. **Evidence**: the folders with your screenshots.
+5. **Checks to update**, if any.

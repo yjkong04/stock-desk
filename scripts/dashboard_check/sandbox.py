@@ -40,6 +40,11 @@ class Sandbox:
         return self.home / "data"
 
     @property
+    def evidence(self) -> Path:
+        """Screenshots and scripts from using the copy by hand. stop() keeps this folder."""
+        return self.home / "evidence"
+
+    @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
@@ -59,6 +64,23 @@ def source_files(source: Path) -> list[Path]:
                             capture_output=True, check=True).stdout.decode()
     names = [Path(n) for n in listed.split("\0") if n]
     return [n for n in names if (source / n).is_file() and n.name != ".env" and n.parts[0] != "data"]
+
+
+def describe_version(source: Path) -> str:
+    """Which code is being checked, so a verdict can be matched to the commit that gets pushed."""
+    source = source.resolve()
+    if (source.parent / MARKER).is_file():
+        return "a throwaway copy, not a commit"
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(source), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+    try:
+        commit = git("rev-parse", "--verify", "HEAD")
+        changed = git("status", "--porcelain")
+    except subprocess.CalledProcessError:
+        return "code with no commit"
+    return f"{commit} plus uncommitted changes" if changed else commit
 
 
 def copy_app(source: Path) -> Sandbox:
@@ -136,11 +158,22 @@ def start(source: Path) -> Sandbox:
 
 
 def stop(home: Path, keep_files: bool = False) -> None:
+    """Stop the app and delete the copy. Anything saved in its evidence folder stays."""
     box = load(home)
     if box.pid:
         try:
             os.killpg(box.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    if not keep_files:
+    if keep_files:
+        return
+    if not box.evidence.is_dir() or not any(box.evidence.iterdir()):
         shutil.rmtree(box.home)
+        return
+    for item in box.home.iterdir():
+        if item == box.evidence:
+            continue
+        if item.is_dir():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
