@@ -100,6 +100,7 @@ h1 { font-size: 30px !important; padding: 0 !important; }
 [class*="st-key-nav-on-"] button * { color: $ink !important; }
 [class*="st-key-nav-on-"] a *, [class*="st-key-nav-on-"] button * { font-weight: 700 !important; }
 .st-key-nav > :last-child { margin-left: auto; }
+[class*="st-key-card-research-notes"]:has(textarea:focus) .sd-saved { display: none; }
 [data-testid="stPopoverBody"] { border-radius: 16px; border: 1px solid $hairline; padding: 16px 12px 10px; min-width: 310px; }
 [data-testid="stPopoverBody"] .sd-label { padding: 0 10px; }
 [data-testid="stPopoverBody"] a { border-radius: 10px; padding: 7px 10px; }

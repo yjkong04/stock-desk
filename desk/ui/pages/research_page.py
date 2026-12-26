@@ -15,11 +15,14 @@ from desk import clock, config, db, metrics, scoring, signals, valuation
 from desk.fetch import company, prices
 from desk.fetch.edgar import is_quarterly_period, quarterly_only, trailing_year
 from desk.ui import charts
-from desk.ui.components import (MINUS, card, esc, fmt_big_money, fmt_money, fmt_pct, label_with_help, market_head,
+from desk.ui.components import (MINUS, card, esc, esc_block, fmt_big_money, fmt_money, fmt_pct, label_with_help, market_head,
                                 show)
 from desk.ui.pages.watchlist_page import LABELS, _edgar_client, fundamentals_rows
 
 MAX_DESCRIPTION_CHARS = 300
+TREND_LABELS = LABELS | {
+    "stockholders_equity": "Stockholders' equity", "capital_expenditures": "Capital expenditures",
+}
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -345,7 +348,7 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
         if not trendable:
             show('<p class="sd-muted">Not enough historical data points yet for a trend chart.</p>')
         else:
-            options = {LABELS.get(key, key): key for key in trendable}
+            options = {TREND_LABELS.get(key, key.replace("_", " ").capitalize()): key for key in trendable}
             choice = st.selectbox("Metric", list(options.keys()), key=f"trend-metric-{ticker}",
                                   label_visibility="collapsed", persist_state="session")
             periods = trendable[options[choice]]
@@ -415,16 +418,49 @@ def _valuation_section(ticker: str, fundamentals: dict, year: dict, history: dic
                      f'<span class="sd-muted">{esc(reason)}</span></p>')
 
 
-def _notes_section(conn, ticker: str, now: datetime) -> None:
+def _save_notes(conn, ticker: str, replacing: str) -> None:
+    """Button callback. If another window saved first, nothing is written and the page shows both versions."""
+    text = st.session_state[f"notes-{ticker}"]
+    if db.save_research_notes(conn, ticker, text, clock.utcnow(), replacing=replacing):
+        st.session_state[f"notes-base-{ticker}"] = text
+
+
+def _use_saved_notes(ticker: str, saved: str) -> None:
+    st.session_state[f"notes-{ticker}"] = st.session_state[f"notes-base-{ticker}"] = saved
+
+
+def _notes_section(conn, ticker: str) -> None:
+    """The box holds a draft. `base` is the saved text the draft started from, so that comparing it with what is
+    saved now shows whether another window has changed the notes since."""
+    box, base_key = f"notes-{ticker}", f"notes-base-{ticker}"
     with card(f"research-notes-{ticker}"):
         show('<p class="sd-card-title">Research notes</p>')
         show('<p class="sd-muted">Your own thesis and observations -- not computed or sourced data.</p>')
-        existing = db.get_research_notes(conn, ticker)
-        text = st.text_area("Notes", value=existing, key=f"notes-{ticker}", height=180,
-                            label_visibility="collapsed", persist_state="session")
-        if st.button("Save notes", key=f"save-notes-{ticker}"):
-            db.save_research_notes(conn, ticker, text, clock.utcnow())
-            st.rerun()
+        saved = db.get_research_notes(conn, ticker)
+        draft = st.session_state.get(box)
+        if draft == saved:
+            st.session_state[base_key] = saved
+        elif draft is None or draft == st.session_state.get(base_key):
+            # No unsaved typing, so show the latest. Setting the box only when it differs matters: setting it
+            # resends its text to the browser, which would erase anything being typed at that moment.
+            _use_saved_notes(ticker, saved)
+        base = st.session_state.setdefault(base_key, saved)
+        text = st.text_area("Notes", key=box, height=180, label_visibility="collapsed", persist_state="session")
+        if saved != base:
+            show('<p class="sd-body"><b>These notes were changed in another window.</b> Yours above are not saved. '
+                 f'The saved version is:</p><p class="sd-muted">{esc_block(saved) or "(empty)"}</p>')
+            mine, theirs = st.columns(2)
+            mine.button("Replace with mine", key=f"notes-mine-{ticker}", width="stretch", on_click=_save_notes,
+                        args=(conn, ticker, saved))
+            theirs.button("Use the saved version", key=f"notes-theirs-{ticker}", width="stretch",
+                          on_click=_use_saved_notes, args=(ticker, saved))
+            return
+        st.button("Save notes", key=f"save-notes-{ticker}", on_click=_save_notes, args=(conn, ticker, base))
+        if text != saved:
+            show('<p class="sd-body"><b>Not saved yet.</b> Press Save notes to keep your changes.</p>')
+        else:
+            # Typing reaches the app only on leaving the box, so theme.py hides this line while the box has focus.
+            show(f'<p class="sd-muted sd-saved">{"Saved." if saved else "No notes yet."}</p>')
 
 
 def render(conn, now: datetime) -> None:
@@ -464,4 +500,4 @@ def render(conn, now: datetime) -> None:
     with bottom[1]:
         _valuation_section(ticker, fundamentals, trailing_year(score_raw_history), history, overview.get("market_cap"))
 
-    _notes_section(conn, ticker, now)
+    _notes_section(conn, ticker)

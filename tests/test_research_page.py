@@ -1,8 +1,8 @@
 import pytest
 
-from desk import metrics
+from desk import clock, config, db, metrics
 from desk.ui.pages import research_page as r
-from tests.helpers import open_app
+from tests.helpers import fake_research_without_data, open_app
 
 
 def test_truncate_description_short_text_unchanged():
@@ -372,3 +372,74 @@ def test_research_page_rejects_invalid_ticker_without_crashing(tmp_path, monkeyp
     assert not at.exception
     texts = [m.value for m in at.markdown]
     assert any("look like a ticker" in t for t in texts)
+
+
+# --- notes ---------------------------------------------------------------------
+def _press(at, key):
+    next(b for b in at.button if b.key == key).click()
+    at.run()
+    assert not at.exception
+
+
+def _page_text(at):
+    return " ".join(m.value for m in at.markdown)
+
+
+@pytest.fixture
+def conn():
+    c = db.connect(config.DB_PATH)
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def notes_page(conn, monkeypatch):
+    """The Research page open on AAA, which already has saved notes."""
+    fake_research_without_data(monkeypatch)
+    db.add_ticker(conn, "AAA", clock.utcnow())
+    db.save_research_notes(conn, "AAA", "First", clock.utcnow(), replacing="")
+    return open_app("Research")
+
+
+def test_notes_say_whether_they_are_saved(conn, notes_page):
+    at = notes_page
+    assert at.text_area(key="notes-AAA").value == "First" and "Saved." in _page_text(at)
+    at.text_area(key="notes-AAA").set_value("Second").run()
+    assert "Not saved yet." in _page_text(at)
+    _press(at, "save-notes-AAA")
+    assert "Saved." in _page_text(at) and "Not saved yet." not in _page_text(at)
+    assert db.get_research_notes(conn, "AAA") == "Second"
+
+
+def test_an_untouched_older_window_shows_newer_notes_instead_of_overwriting_them(conn, notes_page):
+    db.save_research_notes(conn, "AAA", "Newer", clock.utcnow(), replacing="First")
+    _press(notes_page, "save-notes-AAA")
+    assert db.get_research_notes(conn, "AAA") == "Newer"
+    assert notes_page.text_area(key="notes-AAA").value == "Newer"
+
+
+@pytest.mark.parametrize("button, kept", [("notes-mine-AAA", "My draft"), ("notes-theirs-AAA", "Newer")])
+def test_a_draft_that_clashes_with_newer_notes_asks_which_to_keep(conn, notes_page, button, kept):
+    at = notes_page
+    db.save_research_notes(conn, "AAA", "Newer", clock.utcnow(), replacing="First")
+    at.text_area(key="notes-AAA").set_value("My draft")
+    _press(at, "save-notes-AAA")
+    assert db.get_research_notes(conn, "AAA") == "Newer"
+    assert "changed in another window" in _page_text(at) and "Newer" in _page_text(at)
+    assert at.text_area(key="notes-AAA").value == "My draft"
+    _press(at, button)
+    assert db.get_research_notes(conn, "AAA") == kept
+    assert at.text_area(key="notes-AAA").value == kept
+    assert "changed in another window" not in _page_text(at)
+
+
+def test_a_rerun_does_not_resend_unchanged_notes(notes_page):
+    # Resending would erase what is being typed in the browser while the page is still loading.
+    notes_page.run()
+    assert not notes_page.text_area(key="notes-AAA").proto.set_value
+
+
+def test_notes_can_be_cleared(conn, notes_page):
+    notes_page.text_area(key="notes-AAA").set_value("")
+    _press(notes_page, "save-notes-AAA")
+    assert db.get_research_notes(conn, "AAA") == "" and "No notes yet." in _page_text(notes_page)

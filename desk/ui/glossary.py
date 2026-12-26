@@ -55,8 +55,8 @@ GLOSSARY: dict[str, str] = {
     "volatility": "How much the price has been swinging recently, annualized. Higher means bigger day-to-day "
                   "moves in either direction, not necessarily a worse investment.",
     "relative_return": "How much better or worse the stock did than the benchmark (SPY) over the same dates.",
-    "moving_average": "The average closing price over the trailing N trading days, smoothing out day-to-day "
-                      "noise to show the underlying trend.",
+    "moving_average": "The average closing price over the last 50 or 200 trading days, as named in the label. It "
+                      "smooths out day-to-day noise to show the underlying trend.",
 
     # Momentum / risk signals -- desk/signals.py, scored in desk/scoring.py's quantitative_risk category.
     "momentum_21d": "Price change over the last 21 trading days (about a month) -- recent short-term trend.",
@@ -79,8 +79,8 @@ GLOSSARY: dict[str, str] = {
     "quantitative_risk": "What recent price behavior (trend, swings, drawdown) suggests about risk and momentum.",
 
     # Scorecard page -- desk/scorecard.py.
-    "brier_score": "A standard way to grade probability forecasts: 0 means every confidence level you stated "
-                   "matched reality exactly, 0.25 is what you'd get from a coin flip, and 1 is as wrong as "
+    "brier_score": "A standard way to grade probability forecasts: 0 means the AI was completely sure "
+                   "every time and always right, 0.25 is what you'd get from a coin flip, and 1 is as wrong as "
                    "possible. Lower is better.",
     "beat_spy": "The share of past calls where the outcome was better than simply holding SPY over the same "
                "stretch (for a sell call, \"better\" means the stock underperformed SPY).",

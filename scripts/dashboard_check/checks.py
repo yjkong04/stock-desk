@@ -269,6 +269,53 @@ def notes_are_kept(dash: Dashboard, note: str) -> None:
     need(kept == note, f"after reloading, the notes read {kept!r}")
 
 
+def typing_is_not_called_saved(dash: Dashboard) -> None:
+    dash.go("Research")
+    box = dash.page.get_by_role("textbox", name="Notes")
+    need("Saved." in dash.text(), "saved notes aren't labelled as saved")
+    box.press("End")
+    box.press_sequentially(" and more")
+    dash.settle()
+    need("Saved." not in dash.text(), "the page still says Saved. while unsaved text is in the box")
+    box.press("Tab")
+    dash.settle()
+    need("Not saved yet." in dash.text(), "unsaved text isn't labelled as unsaved")
+
+
+def newer_notes_survive(dash: Dashboard, box: Sandbox) -> None:
+    """Two windows on one stock's notes. Saving in the older one must not replace what the newer one saved."""
+    def write(window: Dashboard, note: str) -> None:
+        window.page.get_by_role("textbox", name="Notes").fill(note)
+        window.page.get_by_role("button", name="Save notes").click()
+        window.settle()
+
+    dash.go("Research")
+    ticker = dash.page.get_by_role("textbox", name="Ticker", exact=True).input_value().upper()
+    other = dash.second_window()
+    try:
+        other.go("Research")
+        field = other.page.get_by_role("textbox", name="Ticker", exact=True)
+        field.fill(ticker)
+        field.press("Enter")
+        other.settle()
+        write(dash, "The newer note")
+        write(other, "A draft in the older window")
+        saved = rows_sql(box, f"SELECT notes FROM research_notes WHERE ticker='{ticker}'")
+        need(saved == [("The newer note",)], f"the older window's save left {saved} in place of the newer note")
+        need("changed in another window" in other.text(), "the older window doesn't say why it didn't save")
+    finally:
+        other.page.close()
+
+
+def menu_closes(dash: Dashboard) -> None:
+    dash.go("Models")
+    dash.page.get_by_role("button", name=re.compile("More")).first.click()
+    dash.page.get_by_role("link", name=re.compile("Models")).click()
+    dash.settle()
+    need(dash.page.locator("[data-testid=stPopoverBody]:visible").count() == 0,
+         "choosing the page that is already open leaves the menu over it")
+
+
 def narrow_screen(dash: Dashboard) -> None:
     """Raising the lowest net margin by one step must drop only ECHO, which has the lowest."""
     dash.go("Screening")
@@ -316,6 +363,9 @@ def run(box: Sandbox, shots: Path) -> Report:
         step("Research", "another ticker can be opened", lambda: research_another(dash))
         step("Research", "notes survive a reload", lambda: notes_are_kept(dash, "First note"))
         step("Research", "edited notes survive a reload", lambda: notes_are_kept(dash, "Second note"))
+        step("Research", "unsaved typing isn't called saved", lambda: typing_is_not_called_saved(dash))
+        step("Research", "an older window can't replace newer notes", lambda: newer_notes_survive(dash, box))
+        step("Whole app", "the More menu closes after a choice", lambda: menu_closes(dash))
         step("Practice", "a round can be played", lambda: practice_round(dash))
         step("Play", "HTML in a thesis is shown as plain text", lambda: thesis_is_plain_text(dash))
         step("Play", "Yes approves the call, and a second window's answer stays with its stock",
