@@ -113,3 +113,19 @@ def test_yes_beside_a_call_opens_it_on_the_ticket(conn):
     assert _status(conn, first)[0] == "approved" and _status(conn, second)[0] == "pending"
     # The next call opens without a side, so a second click can't lock it by accident.
     assert not _lock_keys(at)
+
+
+@pytest.mark.parametrize("press_lock", [True, False])
+def test_a_choice_does_not_move_to_the_next_call(conn, press_lock):
+    # The open call can be decided in another window, or expire in the nightly run, before its choice is locked in.
+    other, chosen = make_proposal(conn, ticker="AAA"), make_proposal(conn, ticker="BBB")
+    at = open_app()
+    _click(at, f"yes-{chosen}")
+    conn.execute("UPDATE proposals SET status='rejected' WHERE id=?", (chosen,))
+    conn.commit()
+    if press_lock:
+        _click(at, f"lock-{chosen}")
+    else:
+        at.run()
+    assert not _lock_keys(at)
+    assert _status(conn, other)[0] == "pending"
