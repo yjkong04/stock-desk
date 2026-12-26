@@ -161,24 +161,31 @@ def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, year: 
         peer_metrics = _peer_metrics(conn, ticker, overview.get("sector"))
         result = scoring.compute_score(company_metrics, peer_metrics)
         composite = result["composite"]
-        if composite is None:
+        total = len(result["categories"])
+        scored = sum(info["score"] is not None for info in result["categories"].values())
+        if scored == 0:
             show('<p class="sd-muted">Not enough data to compute a score yet -- too few '
                  "fundamentals, price history, or peer comparisons are available for this ticker.</p>")
             return
 
-        show(f'<div class="sd-payout"><span>Out of 100</span><b class="sd-total">{composite:.1f}</b></div>')
-        show('<p class="sd-muted">This is NOT a buy/sell recommendation -- it is a quantitative '
-             "snapshot across growth, profitability, financial health, valuation, and risk, each "
-             "scored against same-sector watchlist peers where enough are tracked. A strong "
-             "composite can still hide a real weakness in one category below -- read the "
-             "breakdown, don't just take the headline number.</p>")
+        if composite is None:
+            show(f'<p class="sd-muted">Not enough data for an overall score: only {scored} of {total} categories '
+                 f"can be scored, and it takes at least {scoring.MIN_CATEGORIES}. What can be scored is below. "
+                 "It covers only part of the picture, and is NOT a buy/sell recommendation.</p>")
+        else:
+            basis = "Out of 100" if scored == total else f"Out of 100, from {scored} of {total} categories"
+            show(f'<div class="sd-payout"><span>{basis}</span><b class="sd-total">{composite:.1f}</b></div>')
+            show('<p class="sd-muted">This is NOT a buy/sell recommendation -- it is a quantitative '
+                 "snapshot across growth, profitability, financial health, valuation, and risk, each "
+                 "scored against same-sector watchlist peers where enough are tracked. A strong "
+                 "composite can still hide a real weakness in one category below -- read the "
+                 "breakdown, don't just take the headline number.</p>")
 
         for category in _SCORE_CATEGORY_ORDER:
             info = result["categories"].get(category)
             if info is None:
                 continue
-            weight = f'{info["weight"] * 100:.0f}%' if info["weight"] else "0%"
-            show(_category_html(info, category, weight))
+            show(_category_html(info, category))
             if not info["metrics"]:
                 show('<p class="sd-muted">No computable metrics for this category.</p>')
                 continue
@@ -186,11 +193,14 @@ def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, year: 
                 show("".join(_score_metric_html(key, metric) for key, metric in info["metrics"].items()))
 
 
-def _category_html(info: dict, category: str, weight: str) -> str:
+def _category_html(info: dict, category: str) -> str:
     """A score category as a row: a bar as long as its score out of 100, and the score in a pill."""
     score = info["score"]
     bar = "" if score is None else f'<div class="sd-bar" style="width:{min(max(score, 0), 100):.0f}%"></div>'
-    note = "Not enough data" if score is None else f"weight {weight}"
+    if score is None:
+        note = "Not enough data"
+    else:  # no weight means there is no overall score for this category to be part of
+        note = f'weight {info["weight"] * 100:.0f}%' if info["weight"] else ""
     return (f'<div class="sd-option"><span>{label_with_help(info["label"], category)}{bar}</span>'
             f'<small>{esc(note)}</small><span class="sd-chance">{MINUS if score is None else f"{score:.1f}"}</span></div>')
 

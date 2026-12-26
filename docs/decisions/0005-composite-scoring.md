@@ -111,6 +111,13 @@ that judgment lives.
    category has zero computable metrics for a given ticker, that category is excluded from the
    composite the same way, with the other categories' weights re-normalizing to fill the gap.
 
+4. **Minimum data** (added 2026-12-26, approved by Yejin): no composite unless at least
+   `scoring.MIN_CATEGORIES` (3) of the five categories can be scored. Decision 3 alone let one category
+   become the whole score: a stock with prices but no financial statements could show 94.7 out of 100. The
+   page now says there isn't enough data for an overall score and still shows the categories it can score,
+   without weights. With three or four categories, it says how many the score is based on. Three is a
+   judgment, a simple majority, not a fitted value. A category counts even if only one of its metrics has data.
+
 ## Explicitly out of scope for v1
 
 - A real sector/index peer universe (S&P 500-by-sector or similar) — the watchlist-as-peer-group
