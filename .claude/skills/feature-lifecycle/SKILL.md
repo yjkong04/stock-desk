@@ -18,13 +18,15 @@ For a small, obviously-scoped change, skip steps 1–4 and start at step 5.
 5. **Check and commit.** Run `uv run pytest -q` and `uv run pyright` on the combined work. Fix and rerun. After
    three failed tries, stop and tell Yejin what's stuck. Commit on the task's branch.
 6. **Open the PR.** Say what changed, why, and how each acceptance criterion was met.
-7. **Verify once.** Run `dashboard-verifier` on the PR's latest commit and post its report on the PR. On FAIL,
-   fix it, commit and verify the new commit, with the same limit of three tries. BLOCKED is not a PASS.
+7. **Verify once.** Make a temporary copy of `main` with `git worktree add --detach <temp folder> origin/main`.
+   Give `dashboard-verifier` both folders, the PR's latest commit and `main`, but don't say what you expect it
+   to find. Post its report on the PR. On FAIL, fix it, commit and verify the new commit, with the same limit
+   of three tries. BLOCKED is not a PASS. Tell Yejin about anything "Already on main".
 8. **Merge.** It always takes a PASS on the latest commit and passing CI.
    - *Small fixes:* the agent merges.
    - *New features, anything on CLAUDE.md's "Ask before" list, and changes to `CLAUDE.md` or `.claude/`:*
      Yejin reviews the PR, with the verdict on it, and says when to merge.
-9. **Clean up.** Delete the branch and leave the local checkout on an up-to-date `main`. Update
+9. **Clean up.** Remove the temporary copy, delete the branch and leave the local checkout on an up-to-date `main`. Update
    `docs/PROJECT_STATUS.md` if what's built has changed.
 
 When Yejin asks for status, say which step you're on, who is working on what, what has passed or failed, and
