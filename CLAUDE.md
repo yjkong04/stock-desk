@@ -5,8 +5,9 @@ see the map below.
 
 | Need | Where |
 |---|---|
-| A specialist's detailed responsibilities, restrictions, test requirements | `.claude/agents/*.md` (data-engineer, financial-analyst, quant-researcher, frontend-engineer, qa-reviewer) |
+| A specialist's detailed responsibilities, restrictions, test requirements | `.claude/agents/*.md` (data-engineer, financial-analyst, quant-researcher, frontend-engineer, qa-reviewer, dashboard-verifier, bug-planter) |
 | The repeatable process for building any non-trivial feature | `.claude/skills/feature-lifecycle/SKILL.md` |
+| Testing whether the verification agent catches planted bugs | `.claude/skills/verifier-drill/SKILL.md` |
 | What the app is supposed to do, section by section | `docs/application_scope.md` |
 | How data providers are evaluated and used | `docs/data_sources.md` |
 | How forecasting models are built, validated, and what's been tried | `docs/modeling_methodology.md` |
@@ -95,6 +96,10 @@ final product and is the one who integrates, tests, and commits. Specialized age
 (`.claude/agents/*.md`) contribute expertise inside their assigned file ownership but do not
 independently commit or change shared architecture. For anything beyond a small, obviously-
 scoped fix, follow `.claude/skills/feature-lifecycle` rather than improvising delegation.
+
+**Before saying a visible change works**: `dashboard-verifier` must have opened the dashboard in a
+browser and reported PASS. Passing tests are not enough. It never reviews code, and `qa-reviewer`,
+which does, never opens the app.
 
 **Model assignment**: the orchestrator runs on Opus; every specialized agent runs on Sonnet.
 

@@ -176,11 +176,26 @@ one general-purpose session doing everything:
 | `financial-analyst` | Financial ratios, company comparison, fundamental scoring |
 | `quant-researcher` | Feature engineering, forecasting models, validation, backtesting |
 | `frontend-engineer` | Streamlit pages, charts, dashboard UX |
-| `qa-reviewer` | Independent review before anything is integrated — read-only, no edits |
+| `qa-reviewer` | Reads the code: formulas, tests, design, security. Never opens the app |
+| `dashboard-verifier` | Uses the running dashboard in a browser. Never reads the code |
+| `bug-planter` | Hides bugs in throwaway copies, to test `dashboard-verifier` |
 
 Definitions live in `.claude/agents/*.md`; each one states its mission, the project context it
 should read first, its responsibilities, what it's *not* allowed to touch, its testing bar, and
 the exact shape of the report it hands back.
+
+### Checking the dashboard in a browser
+
+```
+uv run playwright install chromium             # once
+uv run python -m scripts.dashboard_check run   # about a minute
+```
+
+This opens a throwaway copy of the dashboard filled with made-up data, compares what it shows with
+figures worked out separately, and presses the main buttons. It never touches `data/`, `.env`, your
+holdings or the internet. `dashboard-verifier` starts from it and then explores by itself. To see whether
+that agent still catches bugs, ask Claude to run the `verifier-drill` skill. A drill with four copies takes
+about 10 minutes and uses a noticeable share of your Claude usage limit, so don't run it for every change.
 
 The human (or the orchestrating Claude Code session on their behalf) stays in charge of
 integration: reviewing each agent's output, running the test suite, resolving conflicts, writing
