@@ -43,7 +43,7 @@ BACKUP_FACT_TAGS = {
                 "RevenuesNetOfInterestExpense"],
     "stockholders_equity": ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
     "capital_expenditures": ["PaymentsToAcquireProductiveAssets"],
-    "cash": ["CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashEquivalentsAtCarryingValue"],
+    "cash": ["CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
     "long_term_debt": ["LongTermDebtAndCapitalLeaseObligations",
                        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"],
     "net_income": ["ProfitLoss"],

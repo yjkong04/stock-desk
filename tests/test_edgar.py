@@ -451,3 +451,15 @@ def test_history_falls_back_to_predecessor_when_successor_lacks_trailing_year():
     h = edgar.Edgar("ua", session=session).history("XOM")
     assert [p["value"] for p in h["revenue"]] == [10, 11, 12, 13, 14]
     assert edgar.trailing_year(h)["revenue"]["value"] == 50
+
+
+def test_history_never_uses_cash_equivalents_alone_as_cash():
+    # CashEquivalentsAtCarryingValue leaves out cash itself, so it would understate the total.
+    partial = {"units": {"USD": [{"val": 40, "end": "2026-09-30", "form": "10-Q", "filed": "2026-12-01"}]}}
+    total = {"units": {"USD": [{"val": 55, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-01"}]}}
+    assert "cash" not in edgar.Edgar("ua", session=_facts_session(
+        {"CashEquivalentsAtCarryingValue": partial})).history("AAPL")
+    h = edgar.Edgar("ua", session=_facts_session({
+        "CashEquivalentsAtCarryingValue": partial,
+        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents": total})).history("AAPL")
+    assert [p["value"] for p in h["cash"]] == [55]
