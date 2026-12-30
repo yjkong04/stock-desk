@@ -15,8 +15,11 @@ CREATE TABLE IF NOT EXISTS slates (
     session_date    DATE NOT NULL UNIQUE,
     published_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     locks_at        TIMESTAMPTZ NOT NULL,
-    selection_seed  BIGINT NOT NULL
+    -- desk.slate.selection_seed is an unsigned 64-bit integer, too large for BIGINT.
+    selection_seed  NUMERIC(20, 0) NOT NULL
 );
+
+ALTER TABLE slates ALTER COLUMN selection_seed TYPE NUMERIC(20, 0);
 
 CREATE TABLE IF NOT EXISTS slate_cards (
     slate_id          BIGINT NOT NULL REFERENCES slates(id) ON DELETE CASCADE,
@@ -50,7 +53,8 @@ CREATE TABLE IF NOT EXISTS picks (
                     CHECK (allocation_pct >= 0 AND allocation_pct <= 50 AND allocation_pct % 5 = 0),
     entry_amount    DOUBLE PRECISION NOT NULL,
     locked_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (player_id, slate_id, ticker)
+    PRIMARY KEY (player_id, slate_id, ticker),
+    FOREIGN KEY (slate_id, ticker) REFERENCES slate_cards(slate_id, ticker) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS settlements (
@@ -69,7 +73,7 @@ CREATE TABLE IF NOT EXISTS equity_daily (
     you_value               DOUBLE PRECISION NOT NULL,
     claude_value            DOUBLE PRECISION NOT NULL,
     sp500_value             DOUBLE PRECISION NOT NULL,
-    benchmark_remainder_pct INTEGER NOT NULL,
+    benchmark_remainder_pct INTEGER NOT NULL CHECK (benchmark_remainder_pct BETWEEN 0 AND 100),
     played                  BOOLEAN NOT NULL,
     PRIMARY KEY (player_id, session_date)
 );
@@ -89,9 +93,10 @@ CREATE TABLE IF NOT EXISTS events (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_slate_cards_slate ON slate_cards (slate_id);
 CREATE INDEX IF NOT EXISTS idx_picks_slate ON picks (slate_id);
-CREATE INDEX IF NOT EXISTS idx_picks_player ON picks (player_id);
-CREATE INDEX IF NOT EXISTS idx_equity_daily_week ON equity_daily (season_week, you_value DESC);
+CREATE INDEX IF NOT EXISTS idx_equity_daily_week ON equity_daily (season_week, player_id);
+CREATE INDEX IF NOT EXISTS idx_equity_daily_session ON equity_daily (session_date);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_players_handle_ci ON players (LOWER(handle));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_players_email_ci ON players (LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_events_created ON events (created_at);
 CREATE INDEX IF NOT EXISTS idx_events_name ON events (event_name, created_at);

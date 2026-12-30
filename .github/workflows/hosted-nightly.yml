@@ -1,16 +1,17 @@
-# Hosted-game nightly publisher: settle prior slate, select 5, analyze, publish to Neon.
-# Runs on weekday evenings America/New_York (after the cash equity close).
-# Secrets: DATABASE_URL, ANTHROPIC_API_KEY. STOCK_DESK_CLAUDE_RUNNER=api is set in the job.
+# Hosted-game nightly job: settle finished slates, then publish the slate for the next NYSE session.
+# Setup: docs/development/hosted-game-deploy.md
 name: Hosted nightly
 
 on:
   schedule:
-    # 00:30 UTC Tue–Sat ≈ 19:30 ET Mon–Fri (covers early close days with margin).
-    - cron: "30 0 * * 2-6"
+    # 23:00 UTC is after the close in both EST and EDT. The 11:00 UTC run retries before the open;
+    # it does nothing when the evening run already published.
+    - cron: "0 23 * * 1-5"
+    - cron: "0 11 * * 2-6"
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Run offline dry-run (no Postgres writes / no Anthropic)"
+        description: "Run offline on synthetic data (no Postgres, no Anthropic)"
         type: boolean
         default: false
 
@@ -25,7 +26,7 @@ jobs:
   publish:
     name: Settle and publish slate
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,38 +36,21 @@ jobs:
           python-version: "3.13"
           enable-cache: true
       - name: Install dependencies
-        run: |
-          uv sync --locked
-          uv pip install 'psycopg[binary]>=3.2'
-      - name: Apply schema (idempotent)
-        if: ${{ github.event.inputs.dry_run != 'true' }}
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          if [ -z "${DATABASE_URL}" ]; then
-            echo "DATABASE_URL secret is not set; refusing live publish."
-            exit 1
-          fi
-          uv run python -c "
-          import os, pathlib
-          import psycopg
-          sql = pathlib.Path('db/hosted_schema.sql').read_text()
-          with psycopg.connect(os.environ['DATABASE_URL']) as conn:
-              conn.execute(sql)
-              conn.commit()
-          print('schema applied')
-          "
-      - name: Publish slate
+        run: uv sync --locked --no-dev
+      - name: Dry run
+        if: ${{ inputs.dry_run }}
+        run: uv run --no-sync python scripts/hosted_nightly.py --dry-run
+      - name: Settle and publish
+        if: ${{ !inputs.dry_run }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           STOCK_DESK_CLAUDE_RUNNER: api
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
-          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
-          EXTRA=""
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
-            EXTRA="--dry-run"
+          if [ -z "$DATABASE_URL" ] && [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            echo "::notice::DATABASE_URL is not set; skipping the scheduled run."
+            exit 0
           fi
-          uv run python scripts/hosted_nightly.py $EXTRA
+          uv run --no-sync python scripts/hosted_nightly.py
