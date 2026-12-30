@@ -21,7 +21,8 @@ pytest_log=$(mktemp)
 trap 'rm -f "$pytest_log"' EXIT
 
 set +e
-uv run --no-sync pytest -q >"$pytest_log" 2>&1
+# Extra args (e.g. -k filter) forward to pytest so callers can prove the zero-work guard.
+uv run --no-sync pytest -q "$@" >"$pytest_log" 2>&1
 pytest_code=$?
 set -e
 cat "$pytest_log"
