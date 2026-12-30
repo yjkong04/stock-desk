@@ -64,7 +64,7 @@ GLOSSARY: dict[str, str] = {
     "volatility_21d_annualized": "How much the price has swung over the last 21 trading days, scaled to a "
                                  "yearly figure for comparability.",
     "drawdown_from_recent_high": "How far below its own recent peak the price currently sits.",
-    "relative_return_21d_vs_benchmark": "How much better or worse the stock did than the benchmark (SPY) "
+    "relative_return_21d_vs_benchmark": "How much better or worse the stock did than the S&P 500 "
                                         "over the last 21 trading days.",
 
     # Screening page -- desk/ui/pages/screening_page.py.

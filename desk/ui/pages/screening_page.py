@@ -9,12 +9,12 @@ pipeline already computed, and reuses `db.add_ticker` for the watchlist action.
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 import streamlit as st
 
-from desk import clock, db
+from desk import clock, db, market_calendar
 from desk.ui.components import MINUS, card, esc, fmt_big_money, show
 from desk.ui.glossary import GLOSSARY
 
@@ -31,7 +31,7 @@ SLIDER_METRICS: list[tuple[str, str, str]] = [
     ("volatility_21d_annualized", "Volatility (21d, annualized)", "pct"),
     ("price_to_sales", "Price / Sales", "ratio"),
     ("drawdown_from_recent_high", "Drawdown from recent high", "pct"),
-    ("relative_return_21d_vs_benchmark", "Return vs. SPY (21d)", "pct"),
+    ("relative_return_21d_vs_benchmark", "Return vs. S&P 500 (21d)", "pct"),
     ("liabilities_to_assets", "Liabilities / Assets", "pct"),
     ("cash_to_debt", "Cash / Debt", "ratio"),
 ]
@@ -122,6 +122,18 @@ def _run_summary(run) -> str:
     return f"{when}{tail}"
 
 
+def price_signals_stale(conn, now: datetime) -> date | None:
+    """Return the last completed NYSE session when cached price signals are older than it;
+    None when there are no price signals yet or they cover that session. Screening refuses to
+    rank on a stale price slate instead of silently sorting 3-week-old prices; a fundamentals-
+    only cache (no quantitative_risk rows) is not treated as stale."""
+    as_of = db.latest_universe_price_as_of(conn)
+    if as_of is None:
+        return None
+    latest_session = market_calendar.last_completed_session(now)
+    return latest_session if as_of < latest_session else None
+
+
 # --- Streamlit rendering ---------------------------------------------------
 def render(conn, now: datetime) -> None:
     show('<p class="sd-body">Filter the cached candidate universe by fundamentals and recent '
@@ -141,6 +153,15 @@ def render(conn, now: datetime) -> None:
         with card("screen-empty"):
             show('<p class="sd-muted">No candidate universe cached yet -- run universe_refresh.py '
                  '(see docs) to populate it before screening.</p>')
+        return
+
+    stale_through = price_signals_stale(conn, now)
+    if stale_through is not None:
+        with card("screen-stale-prices"):
+            show(f'<p class="sd-muted">Cached price signals are older than the latest NYSE session '
+                 f'({esc(stale_through.isoformat())}). Re-run '
+                 f'<code>universe_refresh.py --kind price</code> before screening; ranking on a stale '
+                 f'slate is refused rather than shown as current.</p>')
         return
 
     metric_keys = [key for key, _, _ in SLIDER_METRICS]
