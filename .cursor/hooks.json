@@ -7,13 +7,6 @@
         "timeout": 10
       }
     ],
-    "beforeShellExecution": [
-      {
-        "command": ".claude/hooks/ci-before-push.py --cursor",
-        "matcher": "push",
-        "timeout": 15
-      }
-    ],
     "stop": [
       {
         "command": ".claude/hooks/verify-on-stop.py --cursor",

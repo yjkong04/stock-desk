@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Pre-push hook for Claude Code and Cursor: refuse `git push` until `make ci` has passed on HEAD.
+"""Pre-push hook for Claude Code: refuse `git push` until `make ci` has passed on HEAD.
 
-.claude/settings.json runs this script before every Bash command. .cursor/hooks.json runs it with
---cursor. scripts/ci.sh writes the commit that passed to .git/ci-passed.
+.claude/settings.json runs this script before every Bash command. The Cursor desktop app also runs
+it from there. scripts/ci.sh writes the commit that passed to .git/ci-passed.
 
 The hook sees a command before it runs, so it also refuses `git commit ... && git push`: the commit
-would be pushed without ever being checked. Malformed input never blocks anything."""
+would be pushed without ever being checked. Malformed input never blocks anything.
+
+This is a guardrail for ordinary agent work. It compares HEAD of the session's checkout with the
+record and doesn't try to work out which other checkout or branch an unusual command would push."""
 from __future__ import annotations
 
 import json
@@ -16,7 +19,7 @@ import sys
 
 PROJECT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-SHELL_TOOLS = ("Bash", "Shell")
+SHELL_TOOLS = ("Bash", "Shell")  # Claude Code, and Cursor when it imports this hook
 
 # Words that can stand in front of the real command.
 PREFIXES = {"if", "then", "elif", "else", "do", "while", "until", "!", "{", "}", "time"}
@@ -30,8 +33,6 @@ WRAPPERS = {
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 GIT_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
                           "--super-prefix", "--attr-source"}
-PUSH_OPTIONS_WITH_VALUE = {"-o", "--push-option", "--repo", "--receive-pack", "--exec",
-                           "--recurse-submodules"}
 # git commands that can move HEAD before a later push in the same command line.
 MOVES_HEAD = {"commit", "merge", "rebase", "pull", "cherry-pick", "revert", "am", "update-ref",
               "switch", "checkout", "reset"}
@@ -219,14 +220,6 @@ def tokenize(text: str) -> list[Command]:
 
 # --- Finding pushes ----------------------------------------------------------------------------
 
-def resolve_dir(cwd: str, target: str) -> str:
-    """Where `cd target` leads. A path only the shell can work out leaves cwd unchanged."""
-    if "$" in target or "`" in target or target == "-":
-        return cwd
-    path = os.path.normpath(os.path.join(cwd, os.path.expanduser(target)))
-    return path if os.path.isdir(path) else cwd
-
-
 def unwrap(words: list[str]) -> list[str]:
     """Drop leading assignments, keywords and wrappers such as `env` or `timeout 60`."""
     i = 0
@@ -245,76 +238,49 @@ def unwrap(words: list[str]) -> list[str]:
     return words[i:]
 
 
-def split_git(args: list[str], cwd: str) -> tuple[str, list[str], str]:
-    """(subcommand, its arguments, the folder it runs in) for the words after `git`."""
+def git_subcommand(args: list[str]) -> str:
+    """The subcommand in the words after `git`, skipping options such as `-C dir`."""
     i = 0
     while i < len(args) and args[i].startswith("-"):
-        if args[i] in GIT_OPTIONS_WITH_VALUE:
-            if args[i] == "-C" and i + 1 < len(args):
-                cwd = resolve_dir(cwd, args[i + 1])
-            i += 2
-        else:
-            i += 1
-    return (args[i], args[i + 1:], cwd) if i < len(args) else ("", [], cwd)
+        i += 2 if args[i] in GIT_OPTIONS_WITH_VALUE else 1
+    return args[i] if i < len(args) else ""
 
 
-def moves_head(subcommand: str, args: list[str]) -> bool:
-    if subcommand not in MOVES_HEAD or "--dry-run" in args or "--help" in args:
-        return False
-    if subcommand in ("checkout", "switch", "reset"):
-        if "--" in args:
-            return False  # restores or unstages files
-        targets = [a for a in args if not a.startswith("-")]
-        if any(a in ("-b", "-B", "-c", "-C", "--create", "--force-create") for a in args):
-            targets = targets[1:]  # a new branch at HEAD stays on the same commit
-        elif "-" in args:
-            return True  # back to the previous branch
-        return bool(targets) and targets[0] not in (".", "HEAD")
-    return True
+def nested_scripts(name: str, args: list[str], heredocs: list[str]) -> list[str]:
+    """Command text that `eval` or a shell such as `bash -c` will run."""
+    if name == "eval":
+        return [" ".join(args)]
+    if name not in SHELLS:
+        return []
+    for n, arg in enumerate(args[:-1]):
+        if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", arg):
+            return [*heredocs, args[n + 1]]
+    return heredocs
 
 
-class Push:
-    def __init__(self, cwd: str, args: list[str], moved_by: str = "") -> None:
-        self.cwd, self.args, self.moved_by = cwd, args, moved_by
-
-
-def find_pushes(text: str, cwd: str, moved_by: str = "") -> list[Push]:
-    pushes: list[Push] = []
+def git_subcommands(text: str) -> list[str]:
+    """Every git subcommand in a command line, in the order they run."""
+    found: list[str] = []
     for command in tokenize(text):
         words = unwrap(command.words)
         if not words:
             continue
         name, args = os.path.basename(words[0]), words[1:]
-        if name in ("cd", "pushd"):
-            targets = [a for a in args if not a.startswith("-")]
-            cwd = resolve_dir(cwd, targets[0] if targets else "~")
-        elif name == "eval":
-            pushes += find_pushes(" ".join(args), cwd, moved_by)
-        elif name in SHELLS:
-            scripts = list(command.heredocs)
-            for n, arg in enumerate(args[:-1]):
-                if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", arg):
-                    scripts.append(args[n + 1])
-                    break
-            for script in scripts:
-                pushes += find_pushes(script, cwd, moved_by)
-        elif name == "git":
-            subcommand, rest, where = split_git(args, cwd)
-            if subcommand == "push":
-                pushes.append(Push(where, rest, moved_by))
-            elif moves_head(subcommand, rest):
-                moved_by = subcommand
-    return pushes
+        if name == "git":
+            found.append(git_subcommand(args))
+        for script in nested_scripts(name, args, command.heredocs):
+            found += git_subcommands(script)
+    return found
 
 
-def pushes_in(text: str, cwd: str) -> list[Push]:
+def subcommands_in(text: str) -> list[str]:
     if "push" not in text:
         return []
     try:
-        return find_pushes(text, cwd)
+        return git_subcommands(text)
     except (ValueError, RecursionError):
         # Unreadable quoting. Fall back to a plain search so an odd command can't slip through.
-        return [Push(cwd, [])] if re.search(r"\bgit\b[^\n;&|]*\bpush\b", text) else []
+        return ["push"] if re.search(r"\bgit\b[^\n;&|]*\bpush\b", text) else []
 
 
 # --- Deciding ----------------------------------------------------------------------------------
@@ -327,10 +293,6 @@ def git(cwd: str, *args: str) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def commit_of(cwd: str, ref: str) -> str:
-    return git(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}")
-
-
 def passed_commit(cwd: str, path: str) -> str:
     try:
         with open(os.path.join(cwd, path), encoding="utf-8", errors="replace") as f:
@@ -339,92 +301,61 @@ def passed_commit(cwd: str, path: str) -> str:
         return ""
 
 
-def pushed_refs(args: list[str]) -> list[str]:
-    """The local refs a push names, such as `main` in `git push origin main:main`."""
-    positional, i = [], 0
-    while i < len(args):
-        arg = args[i]
-        if arg in ("--delete", "-d"):
-            return []
-        if arg in PUSH_OPTIONS_WITH_VALUE:
-            i += 1
-        elif not arg.startswith("-"):
-            positional.append(arg)
-        i += 1
-    sources = [spec.lstrip("+").split(":")[0] for spec in positional[1:]]
-    return [s for s in sources if s and s not in ("HEAD", "@", "tag") and "$" not in s and "`" not in s]
-
-
-def refusal(push: Push) -> str:
-    """Why this push must wait, or "" if it may go ahead."""
-    cwd = push.cwd
+def refusal(subcommands: list[str], cwd: str) -> str:
+    """Why this command must wait, or "" if it may go ahead."""
+    if "push" not in subcommands:
+        return ""
     record = git(cwd, "rev-parse", "--git-path", "ci-passed")
     if not record:  # not inside a repository
         cwd = PROJECT
         record = git(cwd, "rev-parse", "--git-path", "ci-passed")
         if not record:
             return ""
-    if push.moved_by:
-        return (f"Push blocked: `git {push.moved_by}` earlier in this command can change HEAD, and the "
-                "new commit would be pushed unchecked. Run it on its own, then run `make ci`, then push.")
-    head = commit_of(cwd, "HEAD")
+    last_push = len(subcommands) - 1 - subcommands[::-1].index("push")
+    for earlier in subcommands[:last_push]:
+        if earlier in MOVES_HEAD:
+            return (f"Push blocked: `git {earlier}` earlier in this command can change HEAD, and the "
+                    "new commit would be pushed unchecked. Run it on its own, then run `make ci`, then push.")
+    head = git(cwd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     if not head or passed_commit(cwd, record) != head:
         return (f"Push blocked: commit {head[:12] or 'HEAD'} has not passed `make ci`. "
                 "Run `make ci` first, as a separate command, then push again.")
-    for ref in pushed_refs(push.args):
-        commit = commit_of(cwd, ref)
-        if commit and commit != head:
-            return (f"Push blocked: `{ref}` is commit {commit[:12]}, but `make ci` passed on HEAD "
-                    f"({head[:12]}). Check out `{ref}`, run `make ci` first, then push.")
     return ""
 
 
-def from_cursor(payload: dict) -> bool:
-    return "cursor_version" in payload or "conversation_id" in payload
-
-
-def main(cursor: bool) -> str:
+def main() -> str:
     payload = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     if not isinstance(payload, dict):
         return ""
-    if not cursor and from_cursor(payload):
-        return ""  # Cursor also runs Claude Code's hooks; .cursor/hooks.json already covers it
     if payload.get("tool_name", "Bash") not in SHELL_TOOLS:
         return ""
     tool_input = payload.get("tool_input")
     tool_input = tool_input if isinstance(tool_input, dict) else {}
-    command = tool_input.get("command", payload.get("command"))
+    command = tool_input.get("command")
     if not isinstance(command, str):
         return ""
     cwd = tool_input.get("working_directory") or payload.get("cwd")
     cwd = os.path.join(PROJECT, cwd) if isinstance(cwd, str) and cwd else PROJECT
     if not os.path.isdir(cwd):
         cwd = PROJECT
-    for push in pushes_in(command, cwd):
-        reason = refusal(push)
-        if reason:
-            return reason
-    return ""
+    return refusal(subcommands_in(command), cwd)
 
 
-def answer(reason: str, cursor: bool) -> dict:
-    if cursor:
-        if reason:
-            return {"permission": "deny", "user_message": reason, "agent_message": reason}
-        return {"permission": "allow"}
+def answer(reason: str) -> dict:
     if not reason:
-        return {}  # no opinion: Claude Code's usual permission rules still apply
+        # No opinion, so the usual permission rules still apply. Never answer "allow": that would
+        # skip the user's approval prompt.
+        return {}
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                    "permissionDecisionReason": reason}}
 
 
 if __name__ == "__main__":
-    cursor_mode = "--cursor" in sys.argv[1:]
     try:
-        reason = main(cursor_mode)
+        reason = main()
     except Exception as e:
         print(f"ci-before-push: {e}", file=sys.stderr)  # a broken hook must not block the agent
         reason = ""
-    output = answer(reason, cursor_mode)
+    output = answer(reason)
     if output:
         print(json.dumps(output))

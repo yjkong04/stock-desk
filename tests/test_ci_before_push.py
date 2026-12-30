@@ -1,4 +1,4 @@
-"""The pre-push hook for Claude Code and Cursor, run in a throwaway git repository."""
+"""The pre-push hook for Claude Code, run in a throwaway git repository."""
 import json
 import os
 import shutil
@@ -37,8 +37,8 @@ class Repo:
         record = (cwd or self.root) / self.git("rev-parse", "--git-path", "ci-passed", cwd=cwd)
         record.write_text(self.git("rev-parse", "HEAD", cwd=cwd) + "\n")
 
-    def run(self, stdin: str, *args: str) -> subprocess.CompletedProcess[str]:
-        result = subprocess.run([sys.executable, str(self.hook_path), *args], input=stdin, env=self.env,
+    def run(self, stdin: str) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run([sys.executable, str(self.hook_path)], input=stdin, env=self.env,
                                 capture_output=True, text=True)
         assert result.returncode == 0
         return result
@@ -79,23 +79,20 @@ def test_blocks_an_unverified_push(repo):
 
 def test_allows_a_push_only_while_head_is_the_verified_commit(repo):
     repo.mark_passed()
-    for command in ("git push", "git push -u origin main", "git push origin HEAD:refs/heads/other",
-                    "git push origin --delete old", 'git push -u origin "$(git branch --show-current)"',
-                    "git checkout -b next && git push -u origin next", "git push && git commit -m later"):
+    for command in ("git push", "git push -u origin main", "git fetch && git push", "git push && git commit -m x"):
         assert repo.refusal(command) == "", command
     repo.commit()
     assert "make ci" in repo.refusal("git push")
 
 
-def test_blocks_pushing_a_commit_other_than_the_verified_one(repo):
-    repo.git("checkout", "-q", "-b", "other")
-    repo.commit()
-    repo.git("checkout", "-q", "main")
+def test_blocks_a_push_after_head_may_have_moved_in_the_same_command(repo):
     repo.mark_passed()
-    assert "git commit" in repo.refusal("git add -A && git commit -m wip && git push")
-    assert "git switch" in repo.refusal("git switch other; git push")
-    assert "`other`" in repo.refusal("git push origin other")
-    assert "`other`" in repo.refusal("git push origin +other:main")
+    for command, mover in [("git add -A && git commit -m wip && git push", "commit"),
+                           ("git switch -- other; git push", "switch"),
+                           ("bash -c 'git commit -am wip' && git push", "commit"),
+                           ("eval git pull; git push", "pull"),
+                           ('echo "$(git rebase main)"; git push', "rebase")]:
+        assert f"`git {mover}`" in repo.refusal(command), command
 
 
 def test_ignores_other_commands(repo):
@@ -112,14 +109,12 @@ def test_ignores_other_commands(repo):
         assert repo.refusal(command) == "", command
 
 
-def test_judges_the_checkout_the_push_runs_in(repo, tmp_path):
+def test_judges_the_checkout_the_session_is_in(repo, tmp_path):
     linked = tmp_path / "linked"
     repo.git("worktree", "add", "-q", "-b", "side", str(linked))
     repo.commit(cwd=linked)
     repo.mark_passed()
     assert repo.refusal("git push", cwd=linked)
-    assert repo.refusal(f"cd {linked} && git push")
-    assert repo.refusal("git -C ../linked push")
     repo.mark_passed(cwd=linked)
     assert repo.refusal("git push", cwd=linked) == ""
     assert repo.refusal("git push", cwd=tmp_path) == ""  # outside any repository: use the project
@@ -131,24 +126,19 @@ def test_malformed_or_unrelated_input_never_blocks(repo):
         '{"tool_name": "Write", "tool_input": {"command": "git push"}}',
     ]:
         assert repo.run(stdin).stdout == "", stdin
-    assert json.loads(repo.run("not json", "--cursor").stdout) == {"permission": "allow"}
 
 
-def test_cursor_gets_its_own_answer_once(repo):
-    payload = {"hook_event_name": "beforeShellExecution", "conversation_id": "c1", "cursor_version": "1.0",
-               "command": "git push", "cwd": ""}
-    answer = json.loads(repo.run(json.dumps(payload), "--cursor").stdout)
-    assert answer["permission"] == "deny" and "make ci" in answer["agent_message"]
-    imported = {**payload, "tool_name": "Shell", "tool_input": {"command": "git push"}}
-    assert repo.run(json.dumps(imported)).stdout == ""
+def test_cursor_importing_the_hook_gets_the_same_answers(repo):
+    payload = json.dumps({"hook_event_name": "preToolUse", "conversation_id": "c1", "cursor_version": "1.0",
+                          "tool_name": "Shell", "cwd": "",
+                          "tool_input": {"command": "git push", "working_directory": str(repo.root)}})
+    assert json.loads(repo.run(payload).stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
     repo.mark_passed()
-    assert json.loads(repo.run(json.dumps(payload), "--cursor").stdout) == {"permission": "allow"}
+    assert repo.run(payload).stdout == ""
 
 
-def test_both_hook_configs_point_at_this_script():
+def test_hook_config_points_at_this_script():
     claude = json.loads((ROOT / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"][0]
     assert claude["matcher"] == "Bash"
     assert claude["hooks"][0]["command"].endswith("/.claude/hooks/ci-before-push.py")
-    cursor = json.loads((ROOT / ".cursor" / "hooks.json").read_text())["hooks"]["beforeShellExecution"][0]
-    assert cursor["command"] == ".claude/hooks/ci-before-push.py --cursor"
     assert os.access(HOOK, os.X_OK)

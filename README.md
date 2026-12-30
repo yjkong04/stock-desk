@@ -190,8 +190,9 @@ Cursor reads copies in `.cursor/agents/`. After editing an agent, run
 `uv run python -m scripts.sync_cursor_agents` to refresh them. The shared skills live in
 `.agents/skills/`, and `.claude/skills/` links to them so Claude Code finds them too. When an agent
 in either tool finishes after changing code, `.claude/hooks/verify-on-stop.py` runs `make check`.
-`.claude/hooks/ci-before-push.py` stops an agent from running `git push` until `make ci` has passed
-on the current commit. Pushes you run yourself in a terminal aren't affected.
+`.claude/hooks/ci-before-push.py` stops a Claude Code agent from running `git push` until `make ci`
+has passed on the current commit. The Cursor desktop app runs that hook too when it imports Claude
+Code settings; Cursor cloud agents don't. Pushes you run yourself in a terminal aren't affected.
 
 ### Checking the dashboard in a browser
 
