@@ -34,6 +34,12 @@ FACT_TAGS = {
     "stockholders_equity": ["StockholdersEquity"],
     "capital_expenditures": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsForCapitalImprovements"],
 }
+# Used only for a period none of the tags above cover, so they fill gaps and never change a figure. Many
+# companies moved to one of these around 2018: utilities to the second, banks to the third.
+BACKUP_FACT_TAGS = {
+    "revenue": ["RevenueFromContractWithCustomerIncludingAssessedTax", "RegulatedAndUnregulatedOperatingRevenue",
+                "RevenuesNetOfInterestExpense"],
+}
 
 
 class EdgarError(RuntimeError):
@@ -149,14 +155,7 @@ class Edgar:
         facts = self._get_json(FACTS_URL.format(cik=self.cik(ticker))).get("facts", {}).get("us-gaap", {})
         result: dict[str, list[dict]] = {}
         for name, tags in FACT_TAGS.items():
-            by_end: dict[str, tuple[str, dict]] = {}
-            for tag in tags:
-                units = facts.get(tag, {}).get("units", {}).get("USD") or []
-                periodic = [u for u in units if u.get("form") in ("10-Q", "10-K") and "end" in u]
-                for u in periodic:
-                    end = u["end"]
-                    if end not in by_end or _fact_key(u) > _fact_key(by_end[end][1]):
-                        by_end[end] = (tag, u)
+            by_end = {**_best_by_end(facts, BACKUP_FACT_TAGS.get(name, [])), **_best_by_end(facts, tags)}
             if by_end:
                 result[name] = [
                     {"value": u["val"], "period_end": end, "form": u["form"], "tag": tag, "start": u.get("start")}
@@ -270,6 +269,19 @@ def trailing_year(history: dict[str, list[dict]]) -> dict[str, dict]:
             total = full_year["value"] + so_far - same_part_last_year
         result[name] = {**latest, "value": total, "start": (end - year + timedelta(days=1)).isoformat()}
     return result
+
+
+def _best_by_end(facts: dict, tags: list[str]) -> dict[str, tuple[str, dict]]:
+    """The best (tag, fact) for each period end, across `tags`."""
+    by_end: dict[str, tuple[str, dict]] = {}
+    for tag in tags:
+        for u in facts.get(tag, {}).get("units", {}).get("USD") or []:
+            if u.get("form") not in ("10-Q", "10-K") or "end" not in u:
+                continue
+            end = u["end"]
+            if end not in by_end or _fact_key(u) > _fact_key(by_end[end][1]):
+                by_end[end] = (tag, u)
+    return by_end
 
 
 def _fact_key(u: dict) -> tuple[str, str, str]:

@@ -327,3 +327,27 @@ def test_trailing_year_stops_at_a_gap_before_a_few_days_long_period():
     """A company can report a stub period of a few days, for example around a merger."""
     periods = [_flow(30, "2025-01-01", "2025-03-31"), _flow(1, "2025-12-27", "2025-12-31")]
     assert edgar.trailing_year({"revenue": periods}) == {}
+
+
+def _quarter(val, end, start, filed="2026-11-20"):
+    return {"val": val, "start": start, "end": end, "form": "10-Q", "filed": filed}
+
+
+@pytest.mark.parametrize("tag", ["RevenueFromContractWithCustomerIncludingAssessedTax",
+                                 "RegulatedAndUnregulatedOperatingRevenue", "RevenuesNetOfInterestExpense"])
+def test_history_uses_another_revenue_label_after_a_company_switches(tag):
+    # JPMorgan, NextEra and others stopped using "Revenues" years ago. Without the newer label, their last
+    # known revenue looks like today's.
+    old = {"units": {"USD": [_quarter(5, "2018-09-30", "2018-07-01", "2018-11-01")]}}
+    new = {"units": {"USD": [_quarter(95, "2026-09-30", "2026-07-01")]}}
+    h = edgar.Edgar("ua", session=_facts_session({"Revenues": old, tag: new})).history("AAPL")
+    assert [(p["period_end"], p["value"]) for p in h["revenue"]] == [("2018-09-30", 5), ("2026-09-30", 95)]
+
+
+def test_history_other_revenue_labels_never_replace_a_main_one():
+    # Same period, filed later: the backup label still loses, so figures that were right don't change.
+    main = {"units": {"USD": [_quarter(100, "2026-09-30", "2026-07-01", "2026-11-01")]}}
+    other = {"units": {"USD": [_quarter(80, "2026-09-30", "2026-07-01", "2026-12-01")]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "Revenues": main, "RevenueFromContractWithCustomerIncludingAssessedTax": other})).history("AAPL")
+    assert [p["value"] for p in h["revenue"]] == [100]
