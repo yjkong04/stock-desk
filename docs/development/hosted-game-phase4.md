@@ -49,6 +49,7 @@ sizing, practice blitz, scoreboard, share card, and event tracking.
 - A pick beats Claude when the player's call is right and Claude's isn't.
 - The 60-second practice round uses 20 bundled historical sessions and never touches live balances.
 - The weekly leaderboard rebases everyone to $10,000 each Monday and ranks by gain over the S&P 500.
+  Friday's session settles on Monday evening, so last week's standings stay on the scoreboard.
 - X share link and copy button, event tracking, and per-player and per-IP rate limits.
 
 ## Acceptance

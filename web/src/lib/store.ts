@@ -72,6 +72,8 @@ export interface Store {
   equity(playerId: string): Promise<EquityRow[]>;
   streak(playerId: string): Promise<StreakState>;
   /** Players with at least one played session in the week. `start` is equity before the week. */
+  /** Whether every slate from `from` up to (excluding) `until` has settled. */
+  allSettled(from: string, until: string): Promise<boolean>;
   weekEntries(seasonWeek: string, monday: string, viewer?: string): Promise<WeekEntry[]>;
 
   addEvent(event: EventRow): Promise<void>;

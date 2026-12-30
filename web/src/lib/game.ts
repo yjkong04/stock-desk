@@ -205,6 +205,12 @@ export function weekStart(isoDate: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function previousWeekStart(isoDate: string): string {
+  const d = new Date(`${weekStart(isoDate)}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 7);
+  return d.toISOString().slice(0, 10);
+}
+
 export function formatDollars(n: number): string {
   return `$${Math.round(n).toLocaleString("en-US")}`;
 }

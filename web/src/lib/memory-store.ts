@@ -166,6 +166,10 @@ export class MemoryStore implements Store {
     return this.streaks.get(id) ?? emptyStreak();
   }
 
+  async allSettled(from: string, until: string) {
+    return this.slates.every((s) => s.session_date < from || s.session_date >= until || this.settled.has(s.id));
+  }
+
   async weekEntries(week: string, monday: string, viewer?: string): Promise<WeekEntry[]> {
     const out: WeekEntry[] = [];
     for (const [id, rows] of this.equities) {

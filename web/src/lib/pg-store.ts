@@ -173,6 +173,11 @@ export class PgStore implements Store {
     return r ? { current: r.current, best: r.best, last_played_session: r.last_played_session } : emptyStreak();
   }
 
+  async allSettled(from: string, until: string) {
+    const open = await this.q(`SELECT 1 FROM slates s WHERE s.session_date >= $1 AND s.session_date < $2 AND NOT ${SETTLED} LIMIT 1`, [from, until]);
+    return open.length === 0;
+  }
+
   async weekEntries(week: string, monday: string): Promise<WeekEntry[]> {
     const rows = await this.q(
       `WITH w AS (

@@ -1,8 +1,8 @@
 /** Game use cases shared by pages and API routes. */
 import { BENCHMARK_LABEL, Choice, DEFAULT_ALLOCATION_PCT, DISCLAIMER, HOOK, SLATE_SIZE, STARTING_BALANCE } from "./constants";
-import { AllocationError, Balances, beatsClaude, defaultClaudePicks, isoSeasonWeek, PickInput, settlePortfolio, startingBalances, validatePicks, weekStart } from "./game";
+import { AllocationError, Balances, beatsClaude, defaultClaudePicks, isoSeasonWeek, PickInput, previousWeekStart, settlePortfolio, startingBalances, validatePicks, weekStart } from "./game";
 import { buildShareText, resultSquare, twitterIntentUrl } from "./share";
-import type { EquityRow, SettledSlate, SlateCard, Store } from "./store";
+import type { EquityRow, SettledSlate, SlateCard, Store, WeekEntry } from "./store";
 
 export class GameError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -249,12 +249,8 @@ export async function trackEvent(store: Store, playerId: string, body: Record<st
 
 const rebase = (start: number, end: number) => STARTING_BALANCE * (end / start);
 
-export async function getLeaderboard(store: Store, playerId: string) {
-  const today = store.today();
-  const week = isoSeasonWeek(today);
-  const monday = weekStart(today);
-  const [entries, history, streak] = await Promise.all([store.weekEntries(week, monday, playerId), store.equity(playerId), store.streak(playerId)]);
-  const ranked = entries
+function rankWeek(entries: WeekEntry[], playerId: string) {
+  return entries
     .map((e) => {
       const you = rebase(e.start.you, e.end.you);
       const sp500 = rebase(e.start.sp500, e.end.sp500);
@@ -270,7 +266,24 @@ export async function getLeaderboard(store: Store, playerId: string) {
       };
     })
     .sort((a, b) => b.gap_vs_sp500 - a.gap_vs_sp500 || a.handle.localeCompare(b.handle))
-    .map((r, i) => ({ rank: i + 1, ...r }));
+    .map((r, i) => ({ rank: i + 1, ...r }))
+    .filter((r) => r.rank <= 50 || r.is_you);
+}
+
+export async function getLeaderboard(store: Store, playerId: string) {
+  const today = store.today();
+  const week = isoSeasonWeek(today);
+  const monday = weekStart(today);
+  // A week's last session settles in the following week, so last week's board stays available.
+  const lastMonday = previousWeekStart(today);
+  const lastWeek = isoSeasonWeek(lastMonday);
+  const [entries, lastEntries, lastDone, history, streak] = await Promise.all([
+    store.weekEntries(week, monday, playerId),
+    store.weekEntries(lastWeek, lastMonday, playerId),
+    store.allSettled(lastMonday, monday),
+    store.equity(playerId),
+    store.streak(playerId),
+  ]);
   return {
     mode: store.mode,
     season_week: week,
@@ -278,7 +291,10 @@ export async function getLeaderboard(store: Store, playerId: string) {
     benchmark: BENCHMARK_LABEL,
     starting_balance: STARTING_BALANCE,
     you: { balances: balancesOf(history.at(-1)), streak, history },
-    rows: ranked.filter((r) => r.rank <= 50 || r.is_you),
+    rows: rankWeek(entries, playerId),
+    previous_week: lastEntries.length
+      ? { season_week: lastWeek, week_start: lastMonday, final: lastDone, rows: rankWeek(lastEntries, playerId) }
+      : null,
   };
 }
 export type LeaderboardPayload = Awaited<ReturnType<typeof getLeaderboard>>;

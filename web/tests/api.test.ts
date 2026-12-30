@@ -227,6 +227,7 @@ describe("GET /api/leaderboard", () => {
     const { status, body } = await call(leaderboard);
     expect(status).toBe(200);
     expect(body.season_week).toBe("2026-W49");
+    expect(body.previous_week).toBeNull();
     expect(body.rows).toHaveLength(4);
     expect(body.rows.filter((r: { is_you: boolean }) => r.is_you)).toHaveLength(1);
     const gaps = body.rows.map((r: { gap_vs_sp500: number }) => r.gap_vs_sp500);
@@ -234,6 +235,21 @@ describe("GET /api/leaderboard", () => {
     expect(JSON.stringify(body)).not.toContain(me);
     store.seedHistory("someone-else");
     expect((await call(leaderboard)).body.rows).toHaveLength(4);
+  });
+  it("keeps last week's board so its Friday result is shown", async () => {
+    const [a, b] = demoSlates();
+    const friday = { ...a, session_date: "2026-11-27" };
+    const s = new MemoryStore([friday, b], false);
+    await s.ensurePlayer(me);
+    setStore(s);
+    s.equities.set(me, [{ session_date: "2026-11-25", season_week: "2026-W48", you: 10100, claude: 10000, sp500: 10000, remainder_pct: 0, played: true }]);
+    let board = (await call(leaderboard)).body;
+    expect(board.rows).toEqual([]);
+    expect(board.previous_week).toMatchObject({ season_week: "2026-W48", week_start: "2026-11-23", final: false });
+    s.settle(friday.id);
+    board = (await call(leaderboard)).body;
+    expect(board.previous_week.final).toBe(true);
+    expect(board.previous_week.rows[0].week_value).toBeCloseTo(10100 * (1 + a.sp500_return));
   });
   it("rebases carried balances so a latecomer can win", async () => {
     const s = new MemoryStore(demoSlates(), false);

@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { isoSeasonWeek, weekStart } from "@/lib/game";
+import { isoSeasonWeek, previousWeekStart, weekStart } from "@/lib/game";
 import { PgStore } from "@/lib/pg-store";
 import { claimPlayer, getLeaderboard, getToday, submitPicks, trackEvent } from "@/lib/service";
 
@@ -70,6 +70,19 @@ describe.skipIf(!url)("PgStore", () => {
     const open = await slate("2099-01-05", "1 day");
     await expect(store.lockPicks(id, open, [{ ticker: "AAA", choice: "beat", allocation_pct: 20 }, { ticker: "ZZZ", choice: "beat", allocation_pct: 20 }], ev)).rejects.toThrow();
     expect(await q("SELECT 1 FROM picks")).toEqual([]);
+  });
+
+  it("reports last week's standings", async () => {
+    const last = previousWeekStart(today);
+    const sid = await slate(last, "-7 days");
+    const id = randomUUID();
+    await store.ensurePlayer(id);
+    await equity(id, last, isoSeasonWeek(last), 10100);
+    expect((await getLeaderboard(store, id)).previous_week).toMatchObject({ week_start: last, final: false });
+    await q("INSERT INTO settlements (slate_id, ticker, stock_return, sp500_return) VALUES ($1, 'AAA', 0.02, 0)", [sid]);
+    const prev = (await getLeaderboard(store, id)).previous_week!;
+    expect(prev.final).toBe(true);
+    expect(prev.rows[0].week_value).toBeCloseTo(10100);
   });
 
   it("reads verdicts and the rebased weekly leaderboard", async () => {
