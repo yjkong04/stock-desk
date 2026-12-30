@@ -151,6 +151,13 @@ the first full run.
   price_to_sales not computed"`) even though `status` stays `'ok'`, since the EDGAR-derived
   ratios are genuinely usable. Check `error`, not just `status`, before assuming full coverage for
   a ticker.
+- **Outdated filings are left out.** A figure needs every SEC input to be from a period that ended within
+  240 days (`valuation.MAX_FACT_AGE_DAYS`). Companies change SEC tags, and then a series just stops: before
+  this limit, Screening showed JPMorgan's 2014 growth as current. The limit isn't shorter because companies
+  file no separate fourth quarter, so in early May the newest quarter can be September's. The cost, on
+  2026-12-30: cash-to-debt fell from 430 companies to 268 (76 of the 162 lost had debt from before 2025), and
+  20 companies, such as Citigroup and Duke Energy, have no ratios because the SEC's data for them ends by March.
+- **Backup revenue tags** (`edgar.BACKUP_FACT_TAGS`) fill only the periods that the main tags don't cover.
 
 ## News
 

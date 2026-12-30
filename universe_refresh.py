@@ -148,8 +148,8 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
         for t in tickers:
             try:
                 deps.edgar_limiter.wait()
-                history = throttle.call_with_backoff(
-                    deps.edgar.history, t, retryable=(ConnectionError, TimeoutError))
+                history = valuation.recent(throttle.call_with_backoff(
+                    deps.edgar.history, t, retryable=(ConnectionError, TimeoutError)), now.date())
                 deps.yfinance_limiter.wait()
                 overview = throttle.call_with_backoff(deps.company_overview, t)
                 market_cap = overview.get("market_cap")
@@ -159,7 +159,7 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                 # earlier, never a quarter against a mixed-in full-fiscal-year total. quarterly_only()
                 # restricts each metric to a single cadence first (see edgar.quarterly_only's docstring).
                 # The Screening page's revenue_yoy_growth filter reads these rows.
-                growth = valuation.compute_growth_rates(quarterly_only(history))
+                growth = valuation.compute_growth_rates(valuation.recent(quarterly_only(history), now.date()))
                 for key, metric in {**growth, **ratios}.items():
                     metric_rows.append({"ticker": t, "metric_key": key, "value": metric["value"],
                                         "category": metric["category"], "as_of": metric["as_of"],
