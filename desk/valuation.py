@@ -25,7 +25,17 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 YOY_TOLERANCE_DAYS = 45
+# Companies don't file a fourth quarter on its own, so until the first quarter's report in mid-May the newest
+# quarter can be September's, about 230 days back. Anything older isn't current.
+MAX_FACT_AGE_DAYS = 240
 _GROWTH_METRICS = {"revenue": "Revenue growth (YoY)", "net_income": "Net income growth (YoY)"}
+
+
+def recent(history: dict[str, list[dict]], today: date) -> dict[str, list[dict]]:
+    """`history` without the metrics whose newest period ended over MAX_FACT_AGE_DAYS ago. When a company
+    changes its SEC tag, a series can stop years back, and its last value would pass for today's."""
+    oldest = (today - timedelta(days=MAX_FACT_AGE_DAYS)).isoformat()
+    return {name: periods for name, periods in history.items() if periods and periods[-1]["period_end"] >= oldest}
 
 
 def _nearest_period(periods: list[dict], target: date, tolerance_days: int = YOY_TOLERANCE_DAYS) -> dict | None:

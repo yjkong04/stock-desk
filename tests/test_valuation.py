@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from desk import valuation
@@ -231,3 +233,16 @@ def test_growth_rate_picks_closest_period_within_tolerance():
 
 def test_growth_rates_empty_history_returns_empty_dict():
     assert valuation.compute_growth_rates({}) == {}
+
+
+def test_recent_leaves_out_metrics_whose_newest_period_is_old():
+    history = {"revenue": [_fact(1, period_end="2014-09-30")],
+               "net_income": [_fact(1, period_end="2014-09-30"), _fact(2, period_end="2026-09-30")]}
+    assert valuation.recent(history, date(2026, 12, 30)) == {"net_income": history["net_income"]}
+
+
+def test_recent_keeps_a_third_quarter_until_the_next_first_quarter_is_filed():
+    # Companies don't file a fourth quarter, so in early May the newest quarter can still be September's.
+    history = {"revenue": [_fact(1, period_end="2026-09-30")]}
+    assert valuation.recent(history, date(2027, 5, 17)) == history
+    assert valuation.recent(history, date(2027, 7, 1)) == {}

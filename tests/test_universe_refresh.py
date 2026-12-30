@@ -318,6 +318,45 @@ def test_fundamentals_refresh_growth_never_mixes_a_quarter_with_an_annual_total(
     assert wide["AAA"]["revenue_yoy_growth"] == 0.2  # quarter-vs-quarter, not quarter-vs-annual (-0.7)
 
 
+def _refresh_one(tmp_path, monkeypatch, history: dict) -> dict:
+    """Run the fundamentals refresh for one company and return what Screening would read."""
+    csv_path = tmp_path / "candidates.csv"
+    csv_path.write_text("ticker,name\nAAA,Alpha Co\n")
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+    deps = universe_refresh.Deps(
+        edgar=FakeHistoryEdgar({"AAA": history}),
+        company_overview=lambda t: {"market_cap": 8000.0},
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+    )
+    assert universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=tmp_path / "f.lock", deps=deps) == "ok"
+    return db.universe_metrics_wide(db.connect(db_path))[0]
+
+
+def test_fundamentals_refresh_leaves_out_figures_from_years_ago(tmp_path, monkeypatch):
+    # A company that changed its SEC label has a revenue history that simply stops.
+    def year(value, y):
+        return {"value": value, "start": f"{y - 1}-10-01", "period_end": f"{y}-09-30", "form": "10-K"}
+
+    row = _refresh_one(tmp_path, monkeypatch, {
+        "revenue": [year(1000.0, 2013), year(1200.0, 2014)],
+        "net_income": [year(100.0, 2025), year(150.0, 2026)]})
+    assert "revenue_yoy_growth" not in row
+    assert "price_to_sales" not in row
+    assert row["net_income_yoy_growth"] == 0.5
+    assert "price_to_earnings" in row
+
+
+def test_fundamentals_refresh_checks_the_age_of_every_input(tmp_path, monkeypatch):
+    # This ratio is dated by its assets, so old liabilities would otherwise hide behind a recent date.
+    row = _refresh_one(tmp_path, monkeypatch, {
+        "total_assets": [{"value": 1000.0, "period_end": "2026-09-30", "form": "10-Q"}],
+        "total_liabilities": [{"value": 400.0, "period_end": "2012-12-31", "form": "10-K"}]})
+    assert "liabilities_to_assets" not in row
+
+
 def test_fundamentals_refresh_respects_lock(tmp_path, monkeypatch):
     csv_path = tmp_path / "candidates.csv"
     _write_candidates_csv(csv_path)
