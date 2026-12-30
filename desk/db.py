@@ -410,6 +410,25 @@ def upsert_universe_candidates(conn, rows: list[dict], now: datetime) -> None:
     conn.commit()
 
 
+def merge_dotted_universe_candidates(conn) -> None:
+    """Move candidates saved as BRK.B, and their cached metrics, to BRK-B. The earlier `added_at` and any
+    metric already under the dashed name win. Prices and past run records keep their names: an older
+    watchlist entry may still use the dotted prices."""
+    for r in conn.execute("SELECT ticker, name, added_at FROM universe_candidates").fetchall():
+        old, new = r["ticker"], dashed_share_class(r["ticker"])
+        if old == new:
+            continue
+        conn.execute(
+            "INSERT INTO universe_candidates (ticker, name, added_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(ticker) DO UPDATE SET added_at=MIN(added_at, excluded.added_at)",
+            (new, r["name"], r["added_at"]),
+        )
+        conn.execute("UPDATE OR IGNORE universe_metrics SET ticker=? WHERE ticker=?", (new, old))
+        conn.execute("DELETE FROM universe_metrics WHERE ticker=?", (old,))
+        conn.execute("DELETE FROM universe_candidates WHERE ticker=?", (old,))
+    conn.commit()
+
+
 def universe_candidate_tickers(conn) -> list[str]:
     return [r["ticker"] for r in conn.execute("SELECT ticker FROM universe_candidates ORDER BY ticker")]
 

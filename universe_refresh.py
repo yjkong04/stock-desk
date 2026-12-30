@@ -76,6 +76,7 @@ def _run_price(*, now, db_path, deps: Deps) -> str:
     try:
         candidates = load_candidates(CANDIDATES_PATH)
         db.upsert_universe_candidates(conn, candidates, now)
+        db.merge_dotted_universe_candidates(conn)
         tickers = db.universe_candidate_tickers(conn)
         run_id = db.create_universe_run(conn, "price", now)
         day = now.date()
@@ -136,6 +137,7 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
     try:
         candidates = load_candidates(CANDIDATES_PATH)
         db.upsert_universe_candidates(conn, candidates, now)
+        db.merge_dotted_universe_candidates(conn)
         tickers = db.universe_candidate_tickers(conn)
         run_id = db.create_universe_run(conn, "fundamentals", now)
         if deps.edgar is None:
