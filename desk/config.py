@@ -45,7 +45,24 @@ STALE_LOCK_HOURS = 6
 
 # `cli` keeps local nightly on `claude -p`. `api` uses the Anthropic Messages API
 # (hosted game / servers without the CLI). Override per process; never commit a key.
-CLAUDE_RUNNER = os.environ.get("STOCK_DESK_CLAUDE_RUNNER", "cli").strip().lower()
+CLAUDE_RUNNERS = frozenset({"cli", "api"})
+
+
+def resolve_claude_runner(raw: str | None) -> str:
+    """Return `cli` or `api`. `None` (unset) → `cli`; empty or anything else → ValueError."""
+    if raw is None:
+        return "cli"
+    normalized = raw.strip().lower()
+    if normalized in CLAUDE_RUNNERS:
+        return normalized
+    raise ValueError(
+        f"STOCK_DESK_CLAUDE_RUNNER must be 'cli' or 'api', got {raw!r}"
+    )
+
+
+CLAUDE_RUNNER = resolve_claude_runner(
+    os.environ["STOCK_DESK_CLAUDE_RUNNER"] if "STOCK_DESK_CLAUDE_RUNNER" in os.environ else None
+)
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 ANTHROPIC_API_URL = os.environ.get(
     "STOCK_DESK_ANTHROPIC_API_URL", "https://api.anthropic.com/v1/messages"

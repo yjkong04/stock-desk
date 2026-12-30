@@ -162,6 +162,22 @@ def test_run_claude_api_plain_text_when_schema_is_none():
     assert "tools" not in session.calls[0]["json"]
 
 
+def test_resolve_claude_runner_unset_defaults_to_cli():
+    assert config.resolve_claude_runner(None) == "cli"
+
+
+def test_resolve_claude_runner_accepts_cli_and_api():
+    assert config.resolve_claude_runner("cli") == "cli"
+    assert config.resolve_claude_runner("api") == "api"
+    assert config.resolve_claude_runner(" API ") == "api"
+
+
+@pytest.mark.parametrize("raw", ["anthropic", "foo", ""])
+def test_resolve_claude_runner_rejects_invalid(raw):
+    with pytest.raises(ValueError, match="STOCK_DESK_CLAUDE_RUNNER"):
+        config.resolve_claude_runner(raw)
+
+
 def test_default_runner_cli_vs_api(monkeypatch):
     monkeypatch.setattr(config, "CLAUDE_RUNNER", "cli")
     assert analyst.default_runner().__name__ == "run_cli"
@@ -175,8 +191,16 @@ def test_default_runner_cli_vs_api(monkeypatch):
     monkeypatch.setattr(config, "CLAUDE_RUNNER", "api")
     monkeypatch.setattr(analyst, "run_claude_api", fake_api)
     runner = analyst.default_runner()
+    assert runner.__name__ == "run_api"
     out = runner("p", {"type": "object"})
     assert seen["called"] and json.loads(out)["structured_output"]["action"] == "buy"
+
+
+@pytest.mark.parametrize("raw", ["anthropic", "foo", ""])
+def test_default_runner_rejects_invalid_claude_runner(monkeypatch, raw):
+    monkeypatch.setattr(config, "CLAUDE_RUNNER", raw)
+    with pytest.raises(ValueError, match="STOCK_DESK_CLAUDE_RUNNER"):
+        analyst.default_runner()
 
 
 def test_analyze_ticker_uses_default_runner_when_api_selected(monkeypatch):

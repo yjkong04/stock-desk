@@ -295,9 +295,13 @@ def run_claude_api(
 
 
 def default_runner(*, model: str | None = None) -> Runner:
-    """CLI or API runner from `STOCK_DESK_CLAUDE_RUNNER` (default `cli`)."""
+    """CLI or API runner from `STOCK_DESK_CLAUDE_RUNNER` (default `cli`).
+
+    Invalid values (including `""` or `"anthropic"`) raise `ValueError` — never a silent CLI fallback.
+    """
     use_model = model
-    if config.CLAUDE_RUNNER == "api":
+    kind = config.resolve_claude_runner(config.CLAUDE_RUNNER)
+    if kind == "api":
         def run_api(prompt: str, schema: dict | None) -> str:
             return run_claude_api(prompt, schema, model=use_model)
         return run_api
