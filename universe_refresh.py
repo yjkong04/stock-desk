@@ -165,10 +165,12 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                     issuer_id = str(deps.edgar.cik(t))
                 except Exception:
                     issuer_id = None
-                usable_cap = market_cap is not None and math.isfinite(market_cap) and market_cap > 0
+                profile_cap = None
+                if market_cap is not None and math.isfinite(market_cap) and market_cap > 0:
+                    profile_cap = float(market_cap)
                 kept = db.upsert_universe_company_profile(
                     conn, t, sector=slate.known_sector(overview.get("sector")), issuer_id=issuer_id,
-                    market_cap=float(market_cap) if usable_cap else None, now=now,
+                    market_cap=profile_cap, now=now,
                     name=overview.get("name"),
                 )
                 ratios = valuation.compute_ratios({key: periods[-1] for key, periods in history.items()},
