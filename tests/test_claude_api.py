@@ -75,6 +75,7 @@ def test_run_claude_api_parses_structured_tool_use():
     session = FakeApiSession(FakeApiResponse(200, tool_body(GOOD)))
     raw = analyst.run_claude_api("hello", {"type": "object"}, session=session, api_key=SECRET)
     parsed = analyst.parse_cli_output(raw, structured=True)
+    assert isinstance(parsed, dict)
     assert parsed["action"] == "buy" and parsed["size_pct"] == 0.08
     call = session.calls[0]
     assert call["url"] == config.ANTHROPIC_API_URL
