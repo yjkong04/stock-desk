@@ -218,7 +218,15 @@ def unverified_sources(analysis: TickerAnalysis, allowed_urls: set[str]) -> list
     return [e.url for e in analysis.evidence if e.url not in allowed_urls]
 
 
-_MONEY_RE = re.compile(r"\$\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*([bBmMkKtT])?\b")
+_MONEY_SCALES = {"thousand": 1e3, "k": 1e3, "million": 1e6, "mn": 1e6, "mm": 1e6, "m": 1e6,
+                 "billion": 1e9, "bn": 1e9, "b": 1e9, "trillion": 1e12, "tn": 1e12, "t": 1e12}
+# "$1.2B", "$1.2 billion", "$1.2-billion", "$300 mn". A unit must end its word, so "$5 more" stays $5.
+_MONEY_RE = re.compile(
+    r"\$\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?:[\s-]*(thousand|million|billion|trillion)(?![A-Za-z0-9])"
+    r"|\s*(mn|mm|bn|tn|k|m|b|t)(?![A-Za-z0-9]|-[A-Za-z]))?",
+    re.I,
+)
 _PERCENT_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*%")
 # Keys whose numeric leaves are prices or dollar amounts — never used to ground a "%" citation.
 _MONEY_LEAF_KEYS = frozenset({
@@ -226,41 +234,38 @@ _MONEY_LEAF_KEYS = frozenset({
 })
 # Keys (or parent metric names) whose values are rates/returns — never used to ground a "$" citation.
 _PERCENT_KEY_RE = re.compile(
-    r"(growth|margin|return|yield|rate|pct|percent|drawdown|momentum|volatility|rsi|zscore)",
+    r"(growth|margin|return|yield|rate|pct|percent|drawdown|momentum|volatility)",
     re.I,
 )
+# Fields this codebase always stores as fractions (0.15 is 15%, 1.0 is 100%). Reading them a second
+# way would let an all-cash portfolio (cash_pct 1.0) ground a made-up "1%".
+_FRACTION_KEYS = frozenset({
+    "momentum_21d", "momentum_63d", "volatility_21d_annualized", "drawdown_from_recent_high",
+    "relative_return_21d_vs_benchmark", "cash_pct", "position_pct", "max_position_pct",
+    "net_margin", "operating_cash_flow_margin", "revenue_yoy_growth", "net_income_yoy_growth",
+})
 
 
-def _parse_money_token(amount: str, suffix: str | None) -> float:
+def _money_value(match: re.Match) -> float:
+    amount, word, short = match.groups()
     value = float(amount.replace(",", ""))
-    if not suffix:
-        return value
-    mult = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12}[suffix.lower()]
-    return value * mult
+    unit = word or short
+    return value * _MONEY_SCALES[unit.lower()] if unit else value
 
 
-def _within_tol(cited: float, value: float, *, relative_tol: float, absolute_tol: float) -> bool:
-    return abs(cited - value) <= max(absolute_tol, relative_tol * max(abs(cited), abs(value), 1.0))
-
-
-def _money_matches(cited: float, allowed: set[float], *, relative_tol: float = 0.02,
-                   absolute_tol: float = 0.05) -> bool:
-    """Dollar figures match only monetary/price amounts — no percent-scale reinterpretation."""
-    return any(_within_tol(cited, value, relative_tol=relative_tol, absolute_tol=absolute_tol)
+def _number_matches(cited: float, allowed: set[float], *, relative_tol: float = 0.02,
+                    absolute_tol: float = 0.05) -> bool:
+    """Compare sizes only: a stored -0.05 is written "down 5%" and a net loss of -1.2e9 "lost $1.2B".
+    The words around a figure carry its direction, so this check doesn't judge direction."""
+    return any(abs(cited - abs(value)) <= max(absolute_tol, relative_tol * max(cited, abs(value), 1.0))
                for value in allowed)
 
 
-def _percent_matches(cited: float, allowed: set[float], *, relative_tol: float = 0.02,
-                     absolute_tol: float = 0.05) -> bool:
-    """Percent figures match rate fields (0.104 or 10.4) and `%` text in the bundle — never prices."""
-    for value in allowed:
-        if _within_tol(cited, value, relative_tol=relative_tol, absolute_tol=absolute_tol):
-            return True
-        # Bundle stores margins/growth as decimals (0.104); analysis writes 10.4%.
-        if abs(cited) <= 1000 and _within_tol(
-                cited / 100.0, value, relative_tol=relative_tol, absolute_tol=absolute_tol / 100.0):
-            return True
-    return False
+def _add_percent(key: str, value: float, percent: set[float]) -> None:
+    """`percent` holds values in percent units: 15.0 means 15%."""
+    percent.add(value * 100.0)
+    if key not in _FRACTION_KEYS:
+        percent.add(value)  # an unfamiliar field may already be in percent units
 
 
 def _classify_number(key: str, value: float, metric_key: str | None,
@@ -271,19 +276,18 @@ def _classify_number(key: str, value: float, metric_key: str | None,
     if key == "value":
         context = metric_key or ""
         if _PERCENT_KEY_RE.search(context):
-            percent.add(value)
+            _add_percent(context, value, percent)
         else:
             # Fundamentals facts (revenue, cash, …) and other non-rate metric values are monetary.
             money.add(value)
         return
     if _PERCENT_KEY_RE.search(key):
-        percent.add(value)
-        return
-    # Bare counts, sizes, flags, etc. ground neither "$" nor "%" citations.
+        _add_percent(key, value, percent)
+    # Bare counts, sizes, scores (RSI, z-score), flags, etc. ground neither "$" nor "%" citations.
 
 
 def _collect_typed_bundle_numbers(data: dict) -> tuple[set[float], set[float]]:
-    """Split bundle numbers into monetary vs percent/rate buckets.
+    """Split bundle numbers into monetary vs percent/rate buckets (the latter in percent units).
 
     Stock prices and bare integers must not ground a `%` claim, and percent/rate fields must not
     ground a `$` claim.
@@ -318,7 +322,7 @@ def _collect_typed_bundle_numbers(data: dict) -> tuple[set[float], set[float]]:
 
 def _collect_numbers_from_text(text: str, money: set[float], percent: set[float]) -> None:
     for match in _MONEY_RE.finditer(text):
-        money.add(_parse_money_token(match.group(1), match.group(2)))
+        money.add(_money_value(match))
     for match in _PERCENT_RE.finditer(text):
         percent.add(float(match.group(1)))
 
@@ -338,14 +342,14 @@ def ungrounded_numbers(analysis: TickerAnalysis, data: dict) -> list[str]:
     for text in texts:
         for match in _MONEY_RE.finditer(text):
             token = match.group(0).strip()
-            cited = _parse_money_token(match.group(1), match.group(2))
-            if token not in seen and not _money_matches(cited, money):
+            cited = _money_value(match)
+            if token not in seen and not _number_matches(cited, money):
                 bad.append(token)
                 seen.add(token)
         for match in _PERCENT_RE.finditer(text):
             token = match.group(0).strip()
             cited = float(match.group(1))
-            if token not in seen and not _percent_matches(cited, percent):
+            if token not in seen and not _number_matches(cited, percent):
                 bad.append(token)
                 seen.add(token)
     return bad

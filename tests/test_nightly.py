@@ -133,6 +133,19 @@ def test_buy_with_ungrounded_number_is_rejected(env):
     assert "number" in c.execute("SELECT error FROM run_tickers").fetchone()[0]
 
 
+def test_portfolio_weights_shown_to_the_analyst_are_grounded(env):
+    def cites_portfolio(ticker, data, port, past, missing):
+        return analyst.TickerAnalysis(
+            summary=f"The portfolio is {port['cash_pct']:.0%} cash.", action="buy", size_pct=0.1,
+            thesis=f"Well under the {port['max_position_pct']:.0%} cap.",
+            evidence=[analyst.Evidence(url=URL, claim="c")], risks=["r"], confidence="medium", invalidation="i")
+
+    assert env.run(MIDNIGHT_WED, analyze=cites_portfolio) == "ok"
+    c = env.conn()
+    assert c.execute("SELECT error FROM run_tickers").fetchone()[0] is None
+    assert c.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 1
+
+
 def test_lock_blocks_overlapping_run(env):
     from desk import lock
     lock.acquire(env.lock, MIDNIGHT_WED)

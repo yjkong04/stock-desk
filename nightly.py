@@ -182,7 +182,8 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
                     db.save_summary(conn, run_id, t, day, a.model_dump_json())
                     note = None
                     bad_urls = analyst.unverified_sources(a, td.urls)
-                    bad_nums = analyst.ungrounded_numbers(a, td.data)
+                    # Earlier summaries stay out: a rejected one is saved too, and would vouch for its own numbers.
+                    bad_nums = analyst.ungrounded_numbers(a, {"market_data": td.data, "portfolio": port})
                     if bad_urls:
                         note = (f"{'Proposal' if a.action != 'hold' else 'Analysis'} rejected: "
                                 f"it cited {_plural(len(bad_urls), 'source')} that weren't fetched.")

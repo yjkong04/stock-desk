@@ -317,3 +317,54 @@ def test_usage_limits_are_not_tried_again(waits, limit):
 def test_digest_is_tried_again_after_a_dropped_connection(waits):
     r = Runner(cli(is_error=True, result=DROPPED), cli(result="Quiet night."))
     assert analyst.write_digest({"AAA": "s"}, {}, runner=r) == "Quiet night."
+
+
+def _ungrounded(text, data):
+    a = analyst.TickerAnalysis(summary=text, action="hold", size_pct=0, thesis="t", evidence=[],
+                               risks=[], confidence="low", invalidation="i")
+    return analyst.ungrounded_numbers(a, data)
+
+
+@pytest.mark.parametrize("text", ["Down 5% this month.", "Momentum is -5%.", "Fell 5%."])
+def test_ungrounded_numbers_matches_negative_rates(text):
+    assert _ungrounded(text, {"quant_signals": {"momentum_21d": -0.05}}) == []
+    assert _ungrounded(text, {"quant_signals": {"drawdown_from_recent_high": -0.05}}) == []
+    assert _ungrounded(text, {"ratios": {"revenue_yoy_growth": {"value": -0.05}}}) == []
+    assert _ungrounded(text, {"quant_signals": {"momentum_21d": -0.08}}) == ["5%"]
+
+
+@pytest.mark.parametrize("text", ["Lost $1.2B.", "Net income of -$1.2B.", "A $1.2 billion loss."])
+def test_ungrounded_numbers_matches_losses(text):
+    assert _ungrounded(text, {"fundamentals": {"net_income": {"value": -1.2e9}}}) == []
+    assert len(_ungrounded(text, {"fundamentals": {"net_income": {"value": -3e9}}})) == 1
+
+
+@pytest.mark.parametrize("text, value", [
+    ("$1.2 billion", 1.2e9), ("$1.2 Billion", 1.2e9), ("$1.2-billion", 1.2e9), ("$1.2bn", 1.2e9),
+    ("$300 million", 3e8), ("$300mn", 3e8), ("$2 trillion", 2e12), ("$40 thousand", 4e4),
+    ("$1,500", 1500), ("$1500", 1500),
+])
+def test_ungrounded_numbers_reads_dollar_units(text, value):
+    assert _ungrounded(text, {"fundamentals": {"revenue": {"value": value}}}) == []
+    assert _ungrounded(f"${value:,.0f}", {"news": [{"headline": f"Deal worth {text}"}]}) == []
+
+
+def test_ungrounded_numbers_reports_the_whole_spelled_out_amount():
+    assert _ungrounded("$1.2 billion", {"recent_closes": [{"close": 1.2}]}) == ["$1.2 billion"]
+    assert _ungrounded("$50 more", {"recent_closes": [{"close": 50}]}) == []
+
+
+def test_ungrounded_numbers_reads_known_fractions_only_as_fractions():
+    data = {"portfolio": {"cash_pct": 1.0, "position_pct": 0.0, "max_position_pct": 0.2, "citable_sources": 3}}
+    assert _ungrounded("100% cash and a 20% cap.", data) == []
+    assert _ungrounded("Up 1% or 3%.", data) == ["1%", "3%"]
+    # A headline's 0.5% is half a percent, never 50%.
+    assert _ungrounded("Up 50%.", {"news": [{"headline": "Rates up 0.5%"}]}) == ["50%"]
+
+
+def test_ungrounded_numbers_accepts_either_scale_for_other_rate_fields():
+    assert _ungrounded("Yield 4.2%, growth 15%.", {"dividend_yield": 4.2, "eps_growth": 0.15}) == []
+
+
+def test_ungrounded_numbers_scores_are_not_percentages():
+    assert _ungrounded("Up 62%.", {"quant_signals": {"rsi_14": 62.0, "zscore_vs_own_history": 0.62}}) == ["62%"]
