@@ -297,3 +297,37 @@ def test_claude_hold_matches_sp500_slice():
         slate_tickers=slate, streak=hg.StreakState(),
     )
     assert abs(result.balances.claude - result.balances.sp500) < 1e-9
+
+
+@pytest.mark.parametrize("picks", [
+    [hg.Pick(t, "trail", 20) for t in "ABCDE"],
+    [hg.Pick(t, "hold", 20) for t in "ABCDE"],
+    [hg.Pick("A", "trail", 35), hg.Pick("B", "trail", 15)],
+    [hg.Pick(t, "beat", 0) for t in "ABCDE"],
+    [hg.Pick(t, "beat", 20) for t in "ABCDE"],  # stocks that moved exactly with the index
+])
+def test_index_tie_is_exact_and_does_not_extend_streak(picks):
+    conn = db.connect(":memory:")
+    day, nxt = SESSIONS[0], SESSIONS[1]
+    slate = list("ABCDE")
+    for t in ["SPY", *slate]:
+        _seed_opens(conn, t, {day: 100.0, nxt: 100.01})  # summing five 0.2 weights overshoots here
+    result = hg.settle_day(
+        conn, session_date=day, balances=hg.starting_balances(), you_picks=picks,
+        claude_picks=_claude_holds(slate), slate_tickers=slate,
+        streak=hg.StreakState(current=2, best=2),
+    )
+    assert result.you_return == result.sp500_return
+    assert result.claude_return == result.sp500_return
+    assert result.balances.you == result.balances.claude == result.balances.sp500
+    assert result.streak.current == 0 and result.streak.best == 2
+
+
+def test_claude_calls_match_tickers_regardless_of_case_and_spaces():
+    picks = hg.default_claude_picks(["aapl", "MSFT", " nvda "], {"aapl": "beat", " msft ": "trail"})
+    assert [(p.ticker, p.choice) for p in picks] == [("AAPL", "beat"), ("MSFT", "trail"), ("NVDA", "hold")]
+
+
+def test_claude_calls_reject_two_spellings_of_one_ticker():
+    with pytest.raises(hg.AllocationError):
+        hg.default_claude_picks(["AAPL"], {"AAPL": "beat", "aapl": "trail"})

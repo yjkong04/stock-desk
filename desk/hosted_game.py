@@ -158,8 +158,11 @@ def _applied_return(choice: Choice, stock_r: float, bench_r: float) -> float:
 
 
 def _portfolio_return(picks: list[Pick], stock_returns: dict[str, float], bench_r: float) -> tuple[float, int, list[PickAttribution]]:
-    """Gross portfolio return and per-pick attribution versus the S&P 500."""
-    weighted = 0.0
+    """Gross portfolio return and per-pick attribution versus the S&P 500.
+
+    sum(w_i * r_i) + w_remaining * r_sp500 equals r_sp500 + sum(w_i * (r_i - r_sp500)). Summing the
+    second form keeps a portfolio that only tracks the index exactly equal to it; adding up weighted
+    slices can land a rounding error above and count a tie as a win."""
     allocated = 0
     attributions: list[PickAttribution] = []
     for p in picks:
@@ -182,11 +185,13 @@ def _portfolio_return(picks: list[Pick], stock_returns: dict[str, float], bench_
                 pct_vs_sp500=w * excess,
             )
         )
-        weighted += w * applied
         allocated += p.allocation_pct
-    remainder_pct = 100 - allocated
-    weighted += selection_weight(remainder_pct) * bench_r
-    return weighted, remainder_pct, attributions
+    return bench_r + _excess(attributions), 100 - allocated, attributions
+
+
+def _excess(attributions: list[PickAttribution]) -> float:
+    """The portfolio's return over the S&P 500: exactly 0.0 when every slice tracks the index."""
+    return math.fsum(a.pct_vs_sp500 for a in attributions)
 
 
 def _with_dollar_attribution(attributions: list[PickAttribution], equity_before: float) -> list[PickAttribution]:
@@ -253,7 +258,7 @@ def settle_day(
         claude=balances.claude * (1.0 + claude_r),
         sp500=balances.sp500 * (1.0 + bench_r),
     )
-    beat = you_r > bench_r
+    beat = _excess(you_attr) > 0
     new_streak = _update_streak(streak, played=True, beat_sp500=beat, session=session_date)
     return DaySettlement(
         session_date=session_date,
@@ -308,9 +313,15 @@ def starting_balances() -> Balances:
 
 def default_claude_picks(slate_tickers: list[str], calls: dict[str, Choice]) -> list[Pick]:
     """Claude uses the default 20% on every card. Missing calls default to hold (= S&P 500)."""
+    by_ticker: dict[str, Choice] = {}
+    for key, choice in calls.items():
+        ticker = key.strip().upper()
+        if ticker in by_ticker:
+            raise AllocationError(f"Duplicate Claude call for {ticker}.")
+        by_ticker[ticker] = choice
     out: list[Pick] = []
     for t in slate_tickers:
         ticker = t.strip().upper()
-        out.append(Pick(ticker=ticker, choice=calls.get(ticker, "hold"),
+        out.append(Pick(ticker=ticker, choice=by_ticker.get(ticker, "hold"),
                         allocation_pct=DEFAULT_ALLOCATION_PCT))
     return out
