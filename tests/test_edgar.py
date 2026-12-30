@@ -351,3 +351,103 @@ def test_history_other_revenue_labels_never_replace_a_main_one():
     h = edgar.Edgar("ua", session=_facts_session({
         "Revenues": main, "RevenueFromContractWithCustomerIncludingAssessedTax": other})).history("AAPL")
     assert [p["value"] for p in h["revenue"]] == [100]
+
+
+def test_history_uses_backup_equity_after_abandoned_stockholders_equity_tag():
+    # UNH-style: StockholdersEquity stops in 2015; the Including NCI tag carries current book value.
+    old = {"units": {"USD": [{"val": 30, "end": "2015-06-30", "form": "10-Q", "filed": "2015-08-01"}]}}
+    new = {"units": {"USD": [{"val": 95, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-01"}]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "StockholdersEquity": old,
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": new,
+    })).history("AAPL")
+    assert [(p["period_end"], p["value"], p["tag"]) for p in h["stockholders_equity"]] == [
+        ("2015-06-30", 30, "StockholdersEquity"),
+        ("2026-09-30", 95, "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"),
+    ]
+
+
+def test_history_uses_productive_assets_capex_after_ppe_tag_stops():
+    # AMZN/NVDA/HD-style: PaymentsToAcquirePropertyPlantAndEquipment stops; ProductiveAssets continues.
+    old = {"units": {"USD": [_quarter(5, "2017-03-31", "2017-01-01", "2017-05-01")]}}
+    new = {"units": {"USD": [_quarter(40, "2026-09-30", "2026-07-01")]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "PaymentsToAcquirePropertyPlantAndEquipment": old,
+        "PaymentsToAcquireProductiveAssets": new,
+    })).history("AAPL")
+    assert [(p["period_end"], p["value"]) for p in h["capital_expenditures"]] == [
+        ("2017-03-31", 5), ("2026-09-30", 40)]
+
+
+def test_history_uses_restricted_cash_tag_after_plain_cash_stops():
+    # JPM/PG/BAC-style: CashAndCashEquivalentsAtCarryingValue stops; restricted-cash combined tag continues.
+    old = {"units": {"USD": [{"val": 10, "end": "2019-09-30", "form": "10-Q", "filed": "2019-11-01"}]}}
+    new = {"units": {"USD": [{"val": 55, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-01"}]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "CashAndCashEquivalentsAtCarryingValue": old,
+        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents": new,
+    })).history("AAPL")
+    assert h["cash"][-1] == {"value": 55, "period_end": "2026-09-30", "form": "10-Q",
+                             "tag": "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+                             "start": None}
+
+
+def test_history_uses_long_term_debt_and_profit_loss_fallbacks():
+    debt = {"units": {"USD": [{"val": 200, "end": "2026-09-30", "form": "10-Q", "filed": "2026-11-01"}]}}
+    profit = {"units": {"USD": [_quarter(12, "2026-09-30", "2026-07-01")]}}
+    h = edgar.Edgar("ua", session=_facts_session({
+        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities": debt,
+        "ProfitLoss": profit,
+    })).history("AAPL")
+    assert h["long_term_debt"][-1]["value"] == 200
+    assert h["net_income"][-1]["value"] == 12
+
+
+@pytest.mark.parametrize("typed, expected_cik", [("BRK.B", 1067983), ("BF.B", 14693), ("brk-b", 1067983)])
+def test_cik_normalizes_dotted_share_class_tickers(typed, expected_cik):
+    session = FakeSession({
+        edgar.TICKERS_URL: FakeResponse(json_data={
+            "0": {"cik_str": 1067983, "ticker": "BRK-B", "title": "Berkshire"},
+            "1": {"cik_str": 14693, "ticker": "BF-B", "title": "Brown Forman"},
+        }),
+    })
+    assert edgar.Edgar("ua", session=session).cik(typed) == expected_cik
+
+
+@pytest.mark.parametrize("ticker, expected_cik", [("AES", 874761), ("TECH", 842023)])
+def test_cik_uses_overrides_for_tickers_missing_from_sec_map(ticker, expected_cik):
+    session = FakeSession({
+        edgar.TICKERS_URL: FakeResponse(json_data={
+            "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple"},
+        }),
+    })
+    assert edgar.Edgar("ua", session=session).cik(ticker) == expected_cik
+
+
+def test_history_falls_back_to_predecessor_when_successor_lacks_trailing_year():
+    # XOM-style: ticker map points at a sparse successor shell; predecessor has the annual series.
+    successor_cik, predecessor_cik = 2115436, 34088
+    sparse = {
+        "Revenues": {"units": {"USD": [
+            _quarter(10, "2026-09-30", "2026-07-01"),
+        ]}},
+    }
+    rich = {
+        "Revenues": {"units": {"USD": [
+            _quarter(10, "2025-09-30", "2025-07-01", "2025-11-01"),
+            _quarter(11, "2025-12-31", "2025-10-01", "2026-02-01"),
+            _quarter(12, "2026-03-31", "2026-01-01", "2026-05-01"),
+            _quarter(13, "2026-06-30", "2026-04-01", "2026-08-01"),
+            _quarter(14, "2026-09-30", "2026-07-01", "2026-11-01"),
+        ]}},
+    }
+    session = FakeSession({
+        edgar.TICKERS_URL: FakeResponse(json_data={
+            "0": {"cik_str": successor_cik, "ticker": "XOM", "title": "ExxonMobil Holdings"},
+        }),
+        edgar.FACTS_URL.format(cik=successor_cik): FakeResponse(json_data={"facts": {"us-gaap": sparse}}),
+        edgar.FACTS_URL.format(cik=predecessor_cik): FakeResponse(json_data={"facts": {"us-gaap": rich}}),
+    })
+    h = edgar.Edgar("ua", session=session).history("XOM")
+    assert [p["value"] for p in h["revenue"]] == [10, 11, 12, 13, 14]
+    assert edgar.trailing_year(h)["revenue"]["value"] == 50

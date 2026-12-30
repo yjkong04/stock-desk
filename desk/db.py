@@ -152,10 +152,14 @@ def normalize_ticker(ticker: str) -> str:
     return t
 
 
-def _dashed_share_class(ticker: str) -> str:
+def dashed_share_class(ticker: str) -> str:
     """BRK.B -> BRK-B, the spelling Yahoo and the SEC use. Other endings are left alone: ".L" or ".TO" is a foreign
     exchange, not a share class. Only for following a stock: data stored under a dotted ticker keeps its name."""
     return re.sub(r"\.([ABC])$", r"-\1", ticker)
+
+
+# Older call sites and tests may still use the private name.
+_dashed_share_class = dashed_share_class
 
 
 def active_watchlist(conn) -> list[str]:
@@ -164,9 +168,9 @@ def active_watchlist(conn) -> list[str]:
 
 
 def add_ticker(conn, ticker: str, now: datetime, max_active: int = config.MAX_WATCHLIST) -> str:
-    t = _dashed_share_class(normalize_ticker(ticker))
+    t = dashed_share_class(normalize_ticker(ticker))
     active = active_watchlist(conn)
-    if t in {_dashed_share_class(a) for a in active}:  # also matches an older BRK.B
+    if t in {dashed_share_class(a) for a in active}:  # also matches an older BRK.B
         return t
     if len(active) >= max_active:
         raise ValueError(f"The watchlist is full ({max_active} tickers). Remove one first.")
@@ -463,6 +467,17 @@ def record_universe_ticker(conn, run_id: int, ticker: str, status: str, error: s
     conn.execute("INSERT OR REPLACE INTO universe_run_tickers (run_id, ticker, status, error) VALUES (?, ?, ?, ?)",
                  (run_id, ticker, status, error))
     conn.commit()
+
+
+def latest_universe_price_as_of(conn) -> date | None:
+    """The newest `as_of` date among cached quantitative price signals, or None if none exist.
+    Screening uses this to refuse ranking on a slate older than the last NYSE session."""
+    row = conn.execute(
+        "SELECT MAX(as_of) AS as_of FROM universe_metrics WHERE category='quantitative_risk' AND as_of IS NOT NULL"
+    ).fetchone()
+    if row is None or row["as_of"] is None:
+        return None
+    return date.fromisoformat(row["as_of"])
 
 
 def latest_universe_run(conn, kind: str) -> sqlite3.Row | None:

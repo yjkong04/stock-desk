@@ -411,3 +411,20 @@ def test_fundamentals_refresh_without_sec_access_fails_once_with_the_reason(tmp_
     assert status == "failed"
     run = db.connect(db_path).execute("SELECT status, notes FROM universe_runs").fetchone()
     assert run["status"] == "failed" and "SEC_USER_AGENT" in run["notes"]
+
+
+def test_load_candidates_dashes_share_class_tickers(tmp_path):
+    path = tmp_path / "candidates.csv"
+    path.write_text("ticker,name\nBRK.B,Berkshire\nBF.B,Brown Forman\nAAPL,Apple\n")
+    rows = universe_refresh.load_candidates(path)
+    assert {r["ticker"] for r in rows} == {"BRK-B", "BF-B", "AAPL"}
+
+
+def test_fundamentals_refresh_omits_ratio_when_inputs_have_mixed_stale_dates(tmp_path, monkeypatch):
+    # Even if recent() somehow left both metrics, compute_ratios(today=...) must refuse mixed
+    # stale cash with fresh debt rather than stamp cash_to_debt with the debt date alone.
+    row = _refresh_one(tmp_path, monkeypatch, {
+        "cash": [{"value": 50.0, "period_end": "2019-09-30", "form": "10-Q"}],
+        "long_term_debt": [{"value": 25.0, "period_end": "2026-09-30", "form": "10-Q"}],
+    })
+    assert "cash_to_debt" not in row

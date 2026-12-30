@@ -33,9 +33,29 @@ _GROWTH_METRICS = {"revenue": "Revenue growth (YoY)", "net_income": "Net income 
 
 def recent(history: dict[str, list[dict]], today: date) -> dict[str, list[dict]]:
     """`history` without the metrics whose newest period ended over MAX_FACT_AGE_DAYS ago. When a company
-    changes its SEC tag, a series can stop years back, and its last value would pass for today's."""
+    changes its SEC tag, a series can stop years back, and its last value would pass for today's.
+
+    Older periods inside a still-fresh series are kept: year-over-year growth needs the prior-year
+    comparison, which is intentionally older than the 240-day cutoff."""
     oldest = (today - timedelta(days=MAX_FACT_AGE_DAYS)).isoformat()
     return {name: periods for name, periods in history.items() if periods and periods[-1]["period_end"] >= oldest}
+
+
+def fact_is_fresh(fact: dict | None, today: date) -> bool:
+    """True when `fact` has a period_end within MAX_FACT_AGE_DAYS of `today`."""
+    if not isinstance(fact, dict):
+        return False
+    period_end = fact.get("period_end")
+    if not isinstance(period_end, str):
+        return False
+    oldest = (today - timedelta(days=MAX_FACT_AGE_DAYS)).isoformat()
+    return period_end >= oldest
+
+
+def latest_fresh(history: dict[str, list[dict]], today: date) -> dict[str, dict]:
+    """The newest fact per metric, only for metrics whose newest period is within the age limit.
+    Used by the nightly analyst bundle so the LLM never sees abandoned-tag figures."""
+    return {name: periods[-1] for name, periods in recent(history, today).items()}
 
 
 def _nearest_period(periods: list[dict], target: date, tolerance_days: int = YOY_TOLERANCE_DAYS) -> dict | None:
@@ -110,7 +130,23 @@ def _start(fundamentals: dict, key: str) -> str | None:
     return f.get("start") if isinstance(f, dict) else None
 
 
-def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | None) -> dict[str, dict]:
+def _as_of(*period_ends: str | None) -> str | None:
+    """Stamp a ratio with the oldest of its SEC input dates. A fresh debt date must not hide
+    stale cash (or any other older input) behind a newer as_of."""
+    dates = [d for d in period_ends if isinstance(d, str)]
+    return min(dates) if dates else None
+
+
+def _inputs_fresh(today: date | None, *facts: dict | None) -> bool:
+    """When `today` is set, every provided fact must fall inside the age limit. Missing facts are
+    the caller's problem (the ratio path already requires them); this only rejects stale ones."""
+    if today is None:
+        return True
+    return all(fact_is_fresh(f, today) for f in facts if f is not None)
+
+
+def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | None,
+                   today: date | None = None) -> dict[str, dict]:
     """`fundamentals` holds each metric's latest reported figure, often a single quarter.
     `trailing_year` (edgar.trailing_year) holds the last 12 months of revenue, profit and cash flow.
     Price multiples need the full year: dividing by one quarter makes a stock look about four times as
@@ -118,7 +154,11 @@ def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | 
 
     Compute whichever valuation/profitability/financial-health ratios are
     supported by the given inputs. Ratios whose required inputs are missing
-    or whose denominator is zero/None are simply absent from the result."""
+    or whose denominator is zero/None are simply absent from the result.
+
+    `as_of` is always the oldest SEC input date among the ratio's inputs, so a mixed-date pair
+    (e.g. 2019 cash with 2026 debt) cannot be stamped with only the newer date. When `today` is
+    given, any ratio with a stale (> MAX_FACT_AGE_DAYS) SEC input is omitted entirely."""
     result: dict[str, dict] = {}
 
     revenue = _fact_value(fundamentals, "revenue")
@@ -134,12 +174,13 @@ def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | 
     capex_year = _fact_value(trailing_year, "capital_expenditures")
 
     # Price/Sales needs a usable market cap and positive revenue.
-    if market_cap is not None and market_cap > 0 and revenue_year is not None and revenue_year > 0:
+    if (market_cap is not None and market_cap > 0 and revenue_year is not None and revenue_year > 0
+            and _inputs_fresh(today, trailing_year.get("revenue"))):
         result["price_to_sales"] = {
             "value": round(market_cap / revenue_year, 4),
             "label": "Price/Sales",
             "category": "valuation",
-            "as_of": _period_end(trailing_year, "revenue"),
+            "as_of": _as_of(_period_end(trailing_year, "revenue")),
             "inputs": ["market_cap", "revenue"],
         }
 
@@ -152,46 +193,52 @@ def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | 
     # period_end; never guess or fabricate an aligned value.
     if (revenue is not None and revenue > 0 and net_income is not None
             and _period_end(fundamentals, "revenue") == _period_end(fundamentals, "net_income")
-            and _start(fundamentals, "revenue") == _start(fundamentals, "net_income")):
+            and _start(fundamentals, "revenue") == _start(fundamentals, "net_income")
+            and _inputs_fresh(today, fundamentals.get("revenue"), fundamentals.get("net_income"))):
         result["net_margin"] = {
             "value": round(net_income / revenue, 4),
             "label": "Net margin",
             "category": "profitability",
-            "as_of": _period_end(fundamentals, "revenue"),
+            "as_of": _as_of(_period_end(fundamentals, "revenue"), _period_end(fundamentals, "net_income")),
             "inputs": ["net_income", "revenue"],
         }
 
     # Operating cash flow margin: same guard, operating_cash_flow may be negative. Over 12 months, because a
     # 10-Q gives cash flow for the year to date but revenue for the quarter, which can't be divided.
     if (revenue_year is not None and revenue_year > 0 and cash_flow_year is not None
-            and _period_end(trailing_year, "operating_cash_flow") == _period_end(trailing_year, "revenue")):
+            and _period_end(trailing_year, "operating_cash_flow") == _period_end(trailing_year, "revenue")
+            and _inputs_fresh(today, trailing_year.get("operating_cash_flow"), trailing_year.get("revenue"))):
         result["operating_cash_flow_margin"] = {
             "value": round(cash_flow_year / revenue_year, 4),
             "label": "Operating cash flow margin",
             "category": "profitability",
-            "as_of": _period_end(trailing_year, "revenue"),
+            "as_of": _as_of(_period_end(trailing_year, "operating_cash_flow"),
+                            _period_end(trailing_year, "revenue")),
             "inputs": ["operating_cash_flow", "revenue"],
         }
 
     # Cash-to-debt: if long_term_debt is present but exactly 0, the company
     # has no long-term debt and the ratio doesn't meaningfully apply (and
     # would divide by zero), so it's skipped rather than reported as infinite.
-    if cash is not None and long_term_debt is not None and long_term_debt > 0:
+    if (cash is not None and long_term_debt is not None and long_term_debt > 0
+            and _inputs_fresh(today, fundamentals.get("cash"), fundamentals.get("long_term_debt"))):
         result["cash_to_debt"] = {
             "value": round(cash / long_term_debt, 4),
             "label": "Cash-to-debt",
             "category": "financial_health",
-            "as_of": _period_end(fundamentals, "long_term_debt"),
+            "as_of": _as_of(_period_end(fundamentals, "cash"), _period_end(fundamentals, "long_term_debt")),
             "inputs": ["cash", "long_term_debt"],
         }
 
     # Liabilities/assets needs positive total assets as the denominator.
-    if total_liabilities is not None and total_assets is not None and total_assets > 0:
+    if (total_liabilities is not None and total_assets is not None and total_assets > 0
+            and _inputs_fresh(today, fundamentals.get("total_liabilities"), fundamentals.get("total_assets"))):
         result["liabilities_to_assets"] = {
             "value": round(total_liabilities / total_assets, 4),
             "label": "Liabilities/assets",
             "category": "financial_health",
-            "as_of": _period_end(fundamentals, "total_assets"),
+            "as_of": _as_of(_period_end(fundamentals, "total_liabilities"),
+                            _period_end(fundamentals, "total_assets")),
             "inputs": ["total_liabilities", "total_assets"],
         }
 
@@ -202,22 +249,24 @@ def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | 
     # without needing shares outstanding as an intermediate (and without fetching the dei
     # namespace that would require). A loss-making company (net_income <= 0) has no meaningful
     # P/E, so it's skipped rather than shown as negative or near-infinite.
-    if market_cap is not None and market_cap > 0 and net_income_year is not None and net_income_year > 0:
+    if (market_cap is not None and market_cap > 0 and net_income_year is not None and net_income_year > 0
+            and _inputs_fresh(today, trailing_year.get("net_income"))):
         result["price_to_earnings"] = {
             "value": round(market_cap / net_income_year, 4),
             "label": "Price/Earnings",
             "category": "valuation",
-            "as_of": _period_end(trailing_year, "net_income"),
+            "as_of": _as_of(_period_end(trailing_year, "net_income")),
             "inputs": ["market_cap", "net_income"],
         }
 
     # P/B needs positive reported stockholders' equity.
-    if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity > 0:
+    if (market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity > 0
+            and _inputs_fresh(today, fundamentals.get("stockholders_equity"))):
         result["price_to_book"] = {
             "value": round(market_cap / stockholders_equity, 4),
             "label": "Price/Book",
             "category": "valuation",
-            "as_of": _period_end(fundamentals, "stockholders_equity"),
+            "as_of": _as_of(_period_end(fundamentals, "stockholders_equity")),
             "inputs": ["market_cap", "stockholders_equity"],
         }
 
@@ -225,14 +274,17 @@ def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | 
     # a company burning cash has no meaningful "price per dollar of free cash flow."
     if (market_cap is not None and market_cap > 0 and cash_flow_year is not None and capex_year is not None
             and _period_end(trailing_year, "operating_cash_flow")
-            == _period_end(trailing_year, "capital_expenditures")):
+            == _period_end(trailing_year, "capital_expenditures")
+            and _inputs_fresh(today, trailing_year.get("operating_cash_flow"),
+                              trailing_year.get("capital_expenditures"))):
         free_cash_flow = cash_flow_year - capex_year
         if free_cash_flow > 0:
             result["price_to_free_cash_flow"] = {
                 "value": round(market_cap / free_cash_flow, 4),
                 "label": "Price/Free cash flow",
                 "category": "valuation",
-                "as_of": _period_end(trailing_year, "operating_cash_flow"),
+                "as_of": _as_of(_period_end(trailing_year, "operating_cash_flow"),
+                                _period_end(trailing_year, "capital_expenditures")),
                 "inputs": ["market_cap", "operating_cash_flow", "capital_expenditures"],
             }
 

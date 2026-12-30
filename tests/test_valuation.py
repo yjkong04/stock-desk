@@ -246,3 +246,40 @@ def test_recent_keeps_a_third_quarter_until_the_next_first_quarter_is_filed():
     history = {"revenue": [_fact(1, period_end="2026-09-30")]}
     assert valuation.recent(history, date(2027, 5, 17)) == history
     assert valuation.recent(history, date(2027, 7, 1)) == {}
+
+
+def test_cash_to_debt_as_of_is_the_oldest_input_date():
+    # PG/BAC-style mixed dates: stamping only the debt date would hide 2019 cash behind 2026-09-30.
+    fundamentals = {
+        "cash": _fact(50, period_end="2026-03-31"),
+        "long_term_debt": _fact(25, period_end="2026-09-30"),
+    }
+    result = valuation.compute_ratios(fundamentals, {}, market_cap=None)
+    assert result["cash_to_debt"]["as_of"] == "2026-03-31"
+
+
+def test_cash_to_debt_omitted_when_any_input_is_stale_for_today():
+    fundamentals = {
+        "cash": _fact(50, period_end="2019-09-30"),
+        "long_term_debt": _fact(25, period_end="2026-09-30"),
+    }
+    assert "cash_to_debt" not in valuation.compute_ratios(
+        fundamentals, {}, market_cap=None, today=date(2026, 12, 30))
+
+
+def test_liabilities_to_assets_as_of_is_min_of_both_inputs():
+    fundamentals = {
+        "total_assets": _fact(1000, period_end="2026-09-30"),
+        "total_liabilities": _fact(400, period_end="2026-06-30"),
+    }
+    result = valuation.compute_ratios(fundamentals, {}, market_cap=None)
+    assert result["liabilities_to_assets"]["as_of"] == "2026-06-30"
+
+
+def test_latest_fresh_drops_abandoned_tag_series():
+    # Newest equity point is from 2015 — metric disappears; cash stays.
+    history = {
+        "stockholders_equity": [_fact(30, "2015-06-30")],
+        "cash": [_fact(50, "2026-09-30")],
+    }
+    assert valuation.latest_fresh(history, date(2026, 12, 30)) == {"cash": history["cash"][-1]}

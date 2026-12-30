@@ -30,8 +30,10 @@ FUNDAMENTALS_LOCK_PATH = config.DATA_DIR / "universe_fundamentals.lock"
 
 
 def load_candidates(path: Path = CANDIDATES_PATH) -> list[dict]:
+    """Load the screening universe. Share-class dots become dashes (BRK.B -> BRK-B) so Yahoo and
+    SEC EDGAR lookups use the same spelling as the watchlist."""
     with open(path, newline="") as f:
-        return [{"ticker": db.normalize_ticker(row["ticker"]), "name": row["name"]}
+        return [{"ticker": db.dashed_share_class(db.normalize_ticker(row["ticker"])), "name": row["name"]}
                 for row in csv.DictReader(f)]
 
 
@@ -154,7 +156,7 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                 overview = throttle.call_with_backoff(deps.company_overview, t)
                 market_cap = overview.get("market_cap")
                 ratios = valuation.compute_ratios({key: periods[-1] for key, periods in history.items()},
-                                                  trailing_year(history), market_cap)
+                                                  trailing_year(history), market_cap, today=now.date())
                 # Growth rates must compare like periods: a quarter against the same quarter a year
                 # earlier, never a quarter against a mixed-in full-fiscal-year total. quarterly_only()
                 # restricts each metric to a single cadence first (see edgar.quarterly_only's docstring).
