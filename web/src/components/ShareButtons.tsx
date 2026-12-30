@@ -1,56 +1,35 @@
 "use client";
-
 import { useState } from "react";
+import { track } from "@/lib/client";
+import { DISCLAIMER } from "@/lib/constants";
 
-type Props = {
-  shareText: string;
-  shareUrl: string;
-};
-
-export function ShareButtons({ shareText, shareUrl }: Props) {
-  const [copied, setCopied] = useState(false);
+export function ShareButtons({ text, url, day }: { text: string; url: string; day: number }) {
+  const [status, setStatus] = useState("");
 
   async function copy() {
+    track("share_clicked", { channel: "copy", day });
     try {
-      await navigator.clipboard.writeText(shareText);
-      setCopied(true);
-      await fetch("/api/events", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ event_name: "share_clicked", payload: { channel: "copy" } }),
-      });
-      setTimeout(() => setCopied(false), 1600);
+      await navigator.clipboard.writeText(text);
+      setStatus("Copied");
     } catch {
-      setCopied(false);
+      setStatus("Couldn't copy. Select the text above instead.");
     }
   }
 
-  async function onShareClick() {
-    await fetch("/api/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event_name: "share_clicked", payload: { channel: "x" } }),
-    });
-  }
-
   return (
-    <div className="flex flex-wrap gap-2">
-      <a
-        href={shareUrl}
-        target="_blank"
-        rel="noreferrer"
-        onClick={() => void onShareClick()}
-        className="rounded bg-ink px-4 py-2 text-sm font-semibold text-white hover:bg-accent"
-      >
-        Share on X
-      </a>
-      <button
-        type="button"
-        onClick={() => void copy()}
-        className="rounded border border-rule bg-white px-4 py-2 text-sm font-medium hover:border-ink"
-      >
-        {copied ? "Copied" : "Copy text"}
-      </button>
+    <div className="mt-5 rounded border border-rule bg-paper p-4">
+      <p className="eyebrow">Share your result</p>
+      <p className="mt-2 whitespace-pre-line text-sm">{text}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <a href={url} target="_blank" rel="noreferrer" className="btn" onClick={() => track("share_clicked", { channel: "x", day })}>
+          Share on X
+        </a>
+        <button type="button" className="btn-quiet" onClick={copy}>
+          Copy to clipboard
+        </button>
+        <span role="status" className="text-sm text-mute">{status}</span>
+      </div>
+      <p className="mt-3 text-xs text-mute">{DISCLAIMER}</p>
     </div>
   );
 }

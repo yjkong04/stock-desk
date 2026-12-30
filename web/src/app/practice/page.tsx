@@ -1,7 +1,11 @@
+import { PageView } from "@/components/PageView";
 import { PracticeClient } from "@/components/PracticeClient";
 
-export const dynamic = "force-dynamic";
-
 export default function PracticePage() {
-  return <PracticeClient />;
+  return (
+    <>
+      <PageView path="/practice" />
+      <PracticeClient />
+    </>
+  );
 }

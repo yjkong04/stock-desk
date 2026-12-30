@@ -2,75 +2,25 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --ink: #0f1720;
-  --paper: #f7f4ef;
-  --rule: #d6d0c6;
-  --accent: #0b5fff;
-  --beat: #0f7a45;
-  --trail: #b42318;
-  --mute: #5c6570;
-  --glow: radial-gradient(1200px 600px at 10% -10%, #e7eefc 0%, transparent 55%),
-    radial-gradient(900px 500px at 90% 0%, #f3ebe1 0%, transparent 50%),
-    linear-gradient(180deg, #fbfaf7 0%, #f3efe8 100%);
-}
-
-html,
 body {
-  min-height: 100%;
+  color: #0f1720;
+  background: #faf9f6;
 }
 
-body {
-  color: var(--ink);
-  background: var(--glow);
-  font-family: "IBM Plex Sans", Helvetica Neue, Arial, sans-serif;
-}
-
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
+@layer components {
+  .panel {
+    @apply rounded-md border border-rule bg-white p-4 sm:p-6;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-wider text-mute;
   }
-}
-
-@keyframes pulse-rule {
-  0%,
-  100% {
-    transform: scaleX(0.35);
-    opacity: 0.45;
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center rounded bg-ink px-5 py-2 text-sm font-semibold text-white hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-ink;
   }
-  50% {
-    transform: scaleX(1);
-    opacity: 1;
+  .btn-quiet {
+    @apply inline-flex min-h-11 items-center justify-center rounded border border-rule bg-white px-4 py-2 text-sm font-medium text-ink hover:border-ink disabled:opacity-40;
   }
-}
-
-@keyframes tick {
-  from {
-    opacity: 0.35;
+  .num {
+    @apply font-mono tabular-nums;
   }
-  to {
-    opacity: 1;
-  }
-}
-
-.animate-rise {
-  animation: rise-in 0.55s ease-out both;
-}
-
-.animate-rise-delay {
-  animation: rise-in 0.7s ease-out 0.12s both;
-}
-
-.animate-rule {
-  transform-origin: left center;
-  animation: pulse-rule 2.8s ease-in-out infinite;
-}
-
-.animate-tick {
-  animation: tick 1s steps(2, end) infinite;
 }

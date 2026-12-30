@@ -1,75 +1,44 @@
 "use client";
-
 import { useState } from "react";
+import { api } from "@/lib/client";
 
-type Props = {
-  visible: boolean;
-  onClaimed?: (handle: string) => void;
-};
-
-export function ClaimForm({ visible, onClaimed }: Props) {
+export function ClaimForm({ onClaimed }: { onClaimed: (handle: string) => void }) {
   const [handle, setHandle] = useState("");
   const [email, setEmail] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
-  if (!visible) return null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setMsg(null);
-    const res = await fetch("/api/claim", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ handle, email: email || undefined }),
-    });
-    const data = await res.json();
-    setBusy(false);
-    if (!res.ok || data.error) {
-      setMsg(data.error || "Could not save handle.");
-      return;
+    setError("");
+    try {
+      const r = await api<{ player: { handle: string } }>("/api/claim", { handle, email: email || undefined });
+      onClaimed(r.player.handle);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
     }
-    setMsg(`Saved as @${data.player.handle}. Balance and streak are yours.`);
-    onClaimed?.(data.player.handle);
   }
 
   return (
-    <section className="animate-rise-delay border border-rule bg-white/70 p-5">
-      <h2 className="font-display text-xl">Save your streak</h2>
-      <p className="mt-1 text-sm text-mute">
-        Optional — claim a handle after picks lock so your $10,000 balance and streak persist.
-      </p>
-      <form onSubmit={(e) => void submit(e)} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-        <label className="flex-1 text-sm">
+    <section className="panel border-accent">
+      <h2 className="font-display text-xl font-semibold">Save your balance and streak</h2>
+      <p className="mt-1 text-sm text-mute">Optional. Claim a handle to appear by name on the weekly leaderboard.</p>
+      <form onSubmit={submit} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <label className="text-sm font-medium">
           Handle
-          <input
-            required
-            value={handle}
-            onChange={(e) => setHandle(e.target.value)}
-            className="mt-1 w-full rounded border border-rule bg-white px-3 py-2"
-            placeholder="your_name"
-          />
+          <input required value={handle} onChange={(e) => setHandle(e.target.value)} maxLength={20} autoComplete="username"
+            className="mt-1 block min-h-11 w-full rounded border border-rule px-3 font-normal" placeholder="your_handle" />
         </label>
-        <label className="flex-1 text-sm">
+        <label className="text-sm font-medium">
           Email (optional)
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded border border-rule bg-white px-3 py-2"
-            placeholder="you@example.com"
-          />
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"
+            className="mt-1 block min-h-11 w-full rounded border border-rule px-3 font-normal" placeholder="you@example.com" />
         </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-        >
-          Claim
-        </button>
+        <button type="submit" disabled={busy} className="btn">Claim handle</button>
       </form>
-      {msg ? <p className="mt-3 text-sm text-mute">{msg}</p> : null}
+      {error && <p role="alert" className="mt-3 text-sm text-trail">{error}</p>}
     </section>
   );
 }

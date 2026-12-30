@@ -1,161 +1,147 @@
 "use client";
-
-import { useEffect, useMemo, useState } from "react";
-import { Choice, DEFAULT_ALLOCATION_PCT } from "@/lib/constants";
-import type { TodayPayload } from "@/lib/db";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { api } from "@/lib/client";
+import { BENCHMARK_LABEL, Choice, DEFAULT_ALLOCATION_PCT } from "@/lib/constants";
+import { formatDate, formatDollars, formatLock } from "@/lib/game";
+import type { TodayPayload } from "@/lib/service";
+import type { StoredPick } from "@/lib/store";
+import { Balances } from "./Balances";
 import { ClaimForm } from "./ClaimForm";
+import { DemoBanner } from "./DemoBanner";
+import { Rules } from "./Rules";
 import { SlateCardView } from "./SlateCardView";
-import { YesterdayVerdict } from "./YesterdayVerdict";
+import { Recap, YesterdayVerdict } from "./YesterdayVerdict";
 
-type Props = {
-  initial: TodayPayload;
-};
-
-export function TodayClient({ initial }: Props) {
+export function TodayClient({ initial }: { initial: TodayPayload }) {
   const today = initial.today;
+  const cards = today?.cards ?? [];
+  const [locked, setLocked] = useState<StoredPick[] | null>(today?.player_picks ?? null);
+  const [choices, setChoices] = useState<Record<string, Choice | null>>({});
+  const [allocs, setAllocs] = useState<Record<string, number>>(() => Object.fromEntries(cards.map((c) => [c.ticker, DEFAULT_ALLOCATION_PCT])));
+  const [handle, setHandle] = useState(initial.player.handle);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const doneRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    void fetch("/api/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event_name: "page_view", payload: { path: "/" } }),
-    });
-  }, []);
-  const [choices, setChoices] = useState<Record<string, Choice>>(() => {
-    const out: Record<string, Choice> = {};
-    for (const p of today?.player_picks ?? []) out[p.ticker] = p.choice;
-    return out;
-  });
-  const [allocs, setAllocs] = useState<Record<string, number>>(() => {
-    const out: Record<string, number> = {};
-    for (const c of today?.cards ?? []) {
-      const existing = today?.player_picks?.find((p) => p.ticker === c.ticker);
-      out[c.ticker] = existing?.allocation_pct ?? DEFAULT_ALLOCATION_PCT;
-    }
-    return out;
-  });
-  const [status, setStatus] = useState<string | null>(
-    today?.player_picks ? "Picks already locked for today." : null,
-  );
-  const [locked, setLocked] = useState(Boolean(today?.player_picks) || Boolean(today?.locked));
-  const [showClaim, setShowClaim] = useState(Boolean(today?.player_picks));
-
-  const total = useMemo(
-    () => Object.values(allocs).reduce((s, n) => s + n, 0),
-    [allocs],
-  );
-  const remainder = Math.max(0, 100 - total);
   const equity = initial.balances.you;
+  const closed = Boolean(locked) || Boolean(today?.locked);
+  const chosen = cards.filter((c) => choices[c.ticker]);
+  // Only picked cards use the budget, matching what the server receives.
+  const total = locked
+    ? locked.reduce((s, p) => s + p.allocation_pct, 0)
+    : chosen.reduce((s, c) => s + allocs[c.ticker], 0);
+  const remainder = 100 - total;
+  const sample = initial.mode === "demo";
 
-  async function lockPicks() {
+  async function lock() {
     if (!today) return;
-    setStatus(null);
-    const picks = today.cards.map((c) => ({
-      ticker: c.ticker,
-      choice: choices[c.ticker] ?? "hold",
-      allocation_pct: allocs[c.ticker] ?? 0,
-    }));
-    if (picks.some((p) => !choices[p.ticker])) {
-      setStatus("Choose Beat or Trail on every card (or leave as hold by locking without a tap — remainder tracks the S&P 500).");
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ picks: StoredPick[] }>("/api/picks", {
+        slate_id: today.slate_id,
+        picks: chosen.map((c) => ({ ticker: c.ticker, choice: choices[c.ticker], allocation_pct: allocs[c.ticker] })),
+      });
+      setLocked(r.picks);
+      requestAnimationFrame(() => doneRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
-    const res = await fetch("/api/picks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slate_id: today.slate_id, picks }),
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) {
-      setStatus(data.error || "Could not lock picks.");
-      return;
-    }
-    setLocked(true);
-    setShowClaim(true);
-    setStatus(
-      `Locked. ${data.remainder_pct}% tracks the S&P 500. Come back after the next open for the verdict.`,
-    );
   }
 
   return (
-    <div className="space-y-8">
-      <section className="animate-rise">
-        <div className="h-1 w-24 bg-accent animate-rule" />
-        <h1 className="mt-4 font-display text-4xl leading-tight text-ink md:text-5xl">
-          {initial.hook}
-        </h1>
-        <p className="mt-3 max-w-2xl text-base text-mute md:text-lg">
-          Five companies. Beat or trail the S&P 500 by the next open. Default 20% per pick
-          ($
-          {(initial.starting_balance * 0.2).toLocaleString("en-US")} on day one). Play before
-          signup — claim a handle after you lock.
-        </p>
-        {initial.mode === "demo" ? (
-          <p className="mt-2 text-xs uppercase tracking-wide text-mute">
-            Local preview mode · seeded fixtures
+    <>
+      {sample && <DemoBanner returning={initial.player.has_played} />}
+      <div className="space-y-8">
+        <section>
+          <h1 className="font-display text-4xl font-bold leading-tight tracking-tight sm:text-5xl">{initial.hook}</h1>
+          <p className="mt-3 text-mute">
+            Five companies a day. $10,000 in simulated money. Call whether each one beats the {BENCHMARK_LABEL} by the next open.
           </p>
-        ) : null}
-      </section>
+        </section>
 
-      {initial.yesterday ? <YesterdayVerdict verdict={initial.yesterday} /> : null}
+        {initial.yesterday ? <YesterdayVerdict v={initial.yesterday} /> : initial.recap && <Recap r={initial.recap} />}
+        <Balances balances={initial.balances} streak={initial.streak} />
+        {!initial.player.has_played && !locked && (
+          <div className="flex flex-wrap gap-2">
+            {today && !today.locked && <a href="#slate" className="btn">Play today&apos;s slate</a>}
+            <Link href="/practice" className="btn-quiet">Try a 60-second practice round</Link>
+          </div>
+        )}
 
-      {today ? (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
+        <div ref={doneRef} className="scroll-mt-4 space-y-4 empty:hidden">
+          {locked && (
+            <div role="status" className="rounded-md border border-beat bg-beat/5 p-4 text-sm">
+              <strong>Picks locked{handle ? `, @${handle}` : ""}.</strong> {remainder}% unallocated tracks the {BENCHMARK_LABEL}.
+              Results arrive after the close of the following session.
+            </div>
+          )}
+          {!locked && handle && <p className="text-sm text-mute">Playing as <strong className="text-ink">@{handle}</strong></p>}
+          {!handle && (locked || initial.player.has_played) && <ClaimForm onClaimed={setHandle} />}
+        </div>
+
+        {today ? (
+          <section id="slate" className="scroll-mt-4 space-y-4">
             <div>
-              <h2 className="font-display text-2xl">Today’s slate</h2>
+              <p className="eyebrow">Day {today.day_number} · {formatDate(today.session_date)}</p>
+              <h2 className="font-display text-3xl font-semibold">Today&apos;s slate</h2>
               <p className="text-sm text-mute">
-                Session {today.session_date} · Day {today.day_number} · Locks{" "}
-                {new Date(today.locks_at).toLocaleString("en-US", { timeZone: "America/New_York" })}{" "}
-                ET
+                {today.locked ? `Locked at ${formatLock(today.locks_at)}. The next slate opens after the close.` : `Picks lock ${formatLock(today.locks_at)}.`}
               </p>
             </div>
-            <div className="font-mono text-sm">
-              <span className="text-mute">Allocated</span> {total}%{" "}
-              <span className="text-mute">· S&P 500 remainder</span> {remainder}%{" "}
-              <span className="text-mute">·</span> $
-              {Math.round((equity * remainder) / 100).toLocaleString("en-US")}
-            </div>
-          </div>
-
-          {total > 100 ? (
-            <p className="text-sm font-medium text-trail">
-              Total allocation {total}% exceeds 100%. Reduce a slider before locking.
-            </p>
-          ) : null}
-
-          <div className="grid gap-4">
-            {today.cards.map((card) => (
-              <SlateCardView
-                key={card.ticker}
-                card={card}
-                choice={choices[card.ticker] ?? null}
-                allocation={allocs[card.ticker] ?? DEFAULT_ALLOCATION_PCT}
-                equity={equity}
-                disabled={locked}
-                onChoice={(c) => setChoices((prev) => ({ ...prev, [card.ticker]: c }))}
-                onAllocation={(pct) =>
-                  setAllocs((prev) => ({ ...prev, [card.ticker]: pct }))
-                }
-              />
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={locked || total > 100}
-              onClick={() => void lockPicks()}
-              className="rounded bg-ink px-5 py-2.5 text-sm font-semibold text-white hover:bg-accent disabled:opacity-40"
-            >
-              Lock today’s picks
-            </button>
-            {status ? <p className="text-sm text-mute">{status}</p> : null}
-          </div>
-        </section>
-      ) : (
-        <p className="text-mute">No slate published for today.</p>
-      )}
-
-      <ClaimForm visible={showClaim && !initial.player.handle} />
-    </div>
+            {cards.map((card) => {
+              const mine = locked?.find((p) => p.ticker === card.ticker);
+              return (
+                <SlateCardView key={card.ticker} card={card} equity={equity} remainder={remainder} disabled={closed} sample={sample}
+                  choice={locked ? (mine && mine.choice !== "hold" ? mine.choice : null) : (choices[card.ticker] ?? null)}
+                  allocation={mine?.allocation_pct ?? allocs[card.ticker]}
+                  onChoice={(c) => setChoices((s) => ({ ...s, [card.ticker]: c }))}
+                  onAllocation={(v) => setAllocs((s) => ({ ...s, [card.ticker]: v }))} />
+              );
+            })}
+            {!closed && (
+              <div className="sticky bottom-0 z-10 -mx-4 border-t-2 border-ink bg-white px-4 py-2 sm:mx-0 sm:py-3 sm:rounded-t-md sm:border-x">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm" aria-live="polite">
+                    <p>
+                      <span className="num font-semibold">{total}%</span> staked
+                      {remainder >= 0 && <> · <span className="num font-semibold">{remainder}%</span> ({formatDollars((equity * remainder) / 100)}) left in {BENCHMARK_LABEL}</>}
+                    </p>
+                    {remainder < 0 ? (
+                      <p role="alert" className="font-semibold text-trail">Total is {total}%. Lower your stakes to 100% or less.</p>
+                    ) : chosen.length === 0 ? (
+                      <p className="text-xs text-mute">Choose Beat or Trail on at least one card.</p>
+                    ) : chosen.length < cards.length ? (
+                      <p className="text-xs text-mute">Unpicked cards track the {BENCHMARK_LABEL}.</p>
+                    ) : (
+                      <p className="text-xs text-mute">Picks can&apos;t be changed after locking.</p>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    {remainder < 0 && (
+                      <button type="button" className="btn-quiet" onClick={() => setAllocs(Object.fromEntries(cards.map((c) => [c.ticker, DEFAULT_ALLOCATION_PCT])))}>Reset all to 20%</button>
+                    )}
+                    <button type="button" className="btn" disabled={busy || remainder < 0 || chosen.length === 0} onClick={lock}>
+                      {busy ? "Locking…" : "Lock picks"}
+                    </button>
+                  </div>
+                </div>
+                {error && <p role="alert" className="mt-2 text-sm text-trail">{error}</p>}
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="panel">
+            <h2 className="font-display text-2xl font-semibold">No slate yet</h2>
+            <p className="mt-1 text-mute">A new slate is published after each trading day closes.</p>
+            <Link href="/practice" className="btn mt-4">Play a practice round</Link>
+          </section>
+        )}
+        <Rules />
+      </div>
+    </>
   );
 }

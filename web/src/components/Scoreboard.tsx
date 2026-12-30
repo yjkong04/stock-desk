@@ -1,81 +1,98 @@
-"use client";
-
-import { useEffect, useState } from "react";
+import Link from "next/link";
 import { BENCHMARK_LABEL, STARTING_BALANCE } from "@/lib/constants";
+import { formatDate, formatDollars, formatSignedDollars } from "@/lib/game";
+import type { LeaderboardPayload } from "@/lib/service";
+import { Balances } from "./Balances";
+import { DemoBanner } from "./DemoBanner";
+import { Rules } from "./Rules";
 
-type Row = {
-  rank: number;
-  handle: string;
-  you_value: number;
-  claude_value: number;
-  sp500_value: number;
-  streak_current: number;
-  streak_best: number;
-};
+const tone = (n: number) => (Math.round(n) > 0 ? "text-beat" : Math.round(n) < 0 ? "text-trail" : "text-mute");
 
-type Board = {
-  season_week: string;
-  rows: Row[];
-};
-
-export function ScoreboardClient() {
-  const [board, setBoard] = useState<Board | null>(null);
-
-  useEffect(() => {
-    void (async () => {
-      const res = await fetch("/api/leaderboard");
-      setBoard(await res.json());
-    })();
-  }, []);
-
+export function Scoreboard({ data }: { data: LeaderboardPayload }) {
+  const { balances, streak, history } = data.you;
   return (
-    <div className="space-y-6">
-      <section className="animate-rise">
-        <div className="h-1 w-24 bg-accent animate-rule" />
-        <h1 className="mt-4 font-display text-4xl text-ink">You · Claude · S&P 500</h1>
-        <p className="mt-2 max-w-2xl text-mute">
-          All three compound from ${STARTING_BALANCE.toLocaleString("en-US")}. Weekly leaderboard
-          resets each ISO week (Monday) so latecomers can still win the week.
-        </p>
-      </section>
+    <>
+      {data.mode === "demo" && <DemoBanner returning={history.length > 0} />}
+      <div className="space-y-8">
+        <section className="space-y-4">
+          <div>
+            <p className="eyebrow">Scoreboard</p>
+            <h1 className="font-display text-4xl font-bold tracking-tight">You vs. Claude vs. {BENCHMARK_LABEL}</h1>
+            <p className="mt-2 text-mute">All three balances start at {formatDollars(STARTING_BALANCE)} on your first day and compound from there.</p>
+          </div>
+          <Balances balances={balances} streak={streak} />
+        </section>
 
-      <section className="border border-rule bg-white/80 p-5 shadow-soft">
-        <h2 className="font-display text-2xl">
-          Weekly leaderboard{board ? ` · ${board.season_week}` : ""}
-        </h2>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[36rem] text-left text-sm">
-            <thead className="text-mute">
-              <tr className="border-b border-rule">
-                <th className="py-2 font-medium">#</th>
-                <th className="py-2 font-medium">Handle</th>
-                <th className="py-2 font-medium">You</th>
-                <th className="py-2 font-medium">Claude</th>
-                <th className="py-2 font-medium">{BENCHMARK_LABEL}</th>
-                <th className="py-2 font-medium">Streak</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(board?.rows ?? []).map((r) => (
-                <tr key={r.handle + r.rank} className="border-b border-rule/70">
-                  <td className="py-2">{r.rank}</td>
-                  <td className="py-2 font-medium">@{r.handle}</td>
-                  <td className="py-2 font-mono">${Math.round(r.you_value).toLocaleString("en-US")}</td>
-                  <td className="py-2 font-mono">
-                    ${Math.round(r.claude_value).toLocaleString("en-US")}
-                  </td>
-                  <td className="py-2 font-mono">
-                    ${Math.round(r.sp500_value).toLocaleString("en-US")}
-                  </td>
-                  <td className="py-2">
-                    {r.streak_current} / best {r.streak_best}
-                  </td>
+        <section className="panel" aria-labelledby="weekly">
+          <p className="eyebrow">Week of {formatDate(data.week_start)} · {data.season_week}</p>
+          <h2 id="weekly" className="font-display text-2xl font-semibold">Weekly Leaderboard</h2>
+          <p className="mt-1 text-sm text-mute">
+            Everyone restarts at {formatDollars(STARTING_BALANCE)} each Monday. Ranked by this week&apos;s gain over the {BENCHMARK_LABEL}.
+          </p>
+          {data.rows.length === 0 ? (
+            <div className="mt-4">
+              <p className="text-sm">No results have settled this week yet.</p>
+              <Link href="/#slate" className="btn mt-3">Play today&apos;s slate</Link>
+            </div>
+          ) : (
+            <table className="mt-4 w-full text-sm">
+              <thead className="border-b border-rule text-left text-xs text-mute">
+                <tr>
+                  <th className="py-2 pr-2 font-medium">#</th>
+                  <th className="py-2 font-medium">Player</th>
+                  <th className="hidden py-2 text-right font-medium sm:table-cell">Days</th>
+                  <th className="hidden py-2 text-right font-medium sm:table-cell">Streak</th>
+                  <th className="py-2 text-right font-medium">This week</th>
+                  <th className="py-2 pl-2 text-right font-medium">vs {BENCHMARK_LABEL}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
+              </thead>
+              <tbody className="divide-y divide-rule">
+                {data.rows.map((r) => (
+                  <tr key={r.rank} className={r.is_you ? "bg-accent/5 font-semibold" : ""}>
+                    <td className="num py-2.5 pr-2">{r.rank}</td>
+                    <td className="max-w-32 truncate py-2.5 sm:max-w-none">{r.handle}{r.is_you && " (you)"}</td>
+                    <td className="num hidden py-2.5 text-right sm:table-cell">{r.days_played}</td>
+                    <td className="num hidden py-2.5 text-right sm:table-cell">{r.streak}</td>
+                    <td className="num py-2.5 text-right">{formatDollars(r.week_value)}</td>
+                    <td className={`num py-2.5 pl-2 text-right ${tone(r.gap_vs_sp500)}`}>{formatSignedDollars(r.gap_vs_sp500)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+
+        <section className="panel" aria-labelledby="history">
+          <h2 id="history" className="font-display text-2xl font-semibold">Your daily balances</h2>
+          {history.length === 0 ? (
+            <p className="mt-2 text-sm text-mute">Your history starts once your first picks settle.</p>
+          ) : (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b border-rule text-right text-xs text-mute">
+                  <tr>
+                    <th className="py-2 text-left font-medium">Session</th>
+                    <th className="py-2 font-medium">You</th>
+                    <th className="py-2 font-medium">Claude</th>
+                    <th className="py-2 font-medium">{BENCHMARK_LABEL}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-rule text-right">
+                  {[...history].reverse().slice(0, 30).map((h) => (
+                    <tr key={h.session_date}>
+                      <td className="py-2 pr-2 text-left">{formatDate(h.session_date)}{!h.played && <span className="text-xs text-mute"> · missed</span>}</td>
+                      <td className="num py-2 pl-2">{formatDollars(h.you)}</td>
+                      <td className="num py-2 pl-2">{formatDollars(h.claude)}</td>
+                      <td className="num py-2 pl-2">{formatDollars(h.sp500)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <Rules />
+      </div>
+    </>
   );
 }

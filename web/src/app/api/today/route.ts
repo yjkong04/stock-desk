@@ -1,8 +1,5 @@
-import { getToday } from "@/lib/db";
-import { jsonOk, readPlayerId } from "@/lib/http";
+import { route } from "@/lib/http";
+import { getToday } from "@/lib/service";
 
-export async function GET() {
-  const playerId = await readPlayerId();
-  const payload = await getToday(playerId);
-  return jsonOk(payload, playerId);
-}
+export const dynamic = "force-dynamic";
+export const GET = route("today", 120, ({ store, playerId }) => getToday(store, playerId));

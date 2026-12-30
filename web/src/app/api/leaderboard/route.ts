@@ -1,8 +1,5 @@
-import { getLeaderboard } from "@/lib/db";
-import { jsonOk, readPlayerId } from "@/lib/http";
+import { route } from "@/lib/http";
+import { getLeaderboard } from "@/lib/service";
 
-export async function GET() {
-  const playerId = await readPlayerId();
-  const board = await getLeaderboard();
-  return jsonOk(board, playerId);
-}
+export const dynamic = "force-dynamic";
+export const GET = route("leaderboard", 120, ({ store, playerId }) => getLeaderboard(store, playerId));

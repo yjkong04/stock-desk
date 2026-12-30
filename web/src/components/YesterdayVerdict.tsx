@@ -1,64 +1,67 @@
-import { BENCHMARK_LABEL } from "@/lib/constants";
-import { formatSignedDollars } from "@/lib/game";
-import type { PickAttribution } from "@/lib/game";
+import { BENCHMARK_LABEL, Choice } from "@/lib/constants";
+import { formatDate, formatPct, formatSignedDollars } from "@/lib/game";
+import type { TodayPayload } from "@/lib/service";
 import { ShareButtons } from "./ShareButtons";
 
-type Props = {
-  verdict: {
-    session_date: string;
-    dollar_gap_vs_sp500: number;
-    beat_claude: number;
-    you_value: number;
-    claude_value: number;
-    sp500_value: number;
-    attributions: PickAttribution[];
-    share_text: string;
-    share_url: string;
-  };
-};
+const tone = (n: number) => (Math.round(n) > 0 ? "text-beat" : Math.round(n) < 0 ? "text-trail" : "text-mute");
+const label = (c: Choice) => (c === "hold" ? "Skipped" : c === "beat" ? "Beat" : "Trail");
 
-export function YesterdayVerdict({ verdict }: Props) {
+export function YesterdayVerdict({ v }: { v: NonNullable<TodayPayload["yesterday"]> }) {
   return (
-    <section className="animate-rise border border-rule bg-white/80 p-5 shadow-soft md:p-6">
-      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-mute">
-        Yesterday · {verdict.session_date}
-      </p>
-      <h2 className="mt-2 font-display text-2xl text-ink md:text-3xl">
-        {formatSignedDollars(verdict.dollar_gap_vs_sp500)} vs the {BENCHMARK_LABEL}
+    <section className="panel" aria-labelledby="verdict">
+      <p className="eyebrow">Your settled result · Day {v.day_number} · {formatDate(v.session_date)}</p>
+      <h2 id="verdict" className="mt-1 font-display text-3xl font-semibold">
+        <span className={tone(v.dollar_gap_vs_sp500)}>{formatSignedDollars(v.dollar_gap_vs_sp500)}</span> vs {BENCHMARK_LABEL}
       </h2>
-      <p className="mt-2 text-sm text-mute">
-        Beat Claude on {verdict.beat_claude}/5 picks · You $
-        {Math.round(verdict.you_value).toLocaleString("en-US")} · Claude $
-        {Math.round(verdict.claude_value).toLocaleString("en-US")} · {BENCHMARK_LABEL} $
-        {Math.round(verdict.sp500_value).toLocaleString("en-US")}
+      <p className="mt-1 text-sm text-mute">
+        You beat Claude on <strong className="text-ink">{v.beat_claude} of 5</strong> picks. Claude finished{" "}
+        {formatSignedDollars(v.claude_gap_vs_sp500)} vs the {BENCHMARK_LABEL}, which moved {formatPct(v.sp500_return)}.
       </p>
+      <ul className="mt-4 divide-y divide-rule border-y border-rule text-sm">
+        {v.attributions.map((a) => (
+          <li key={a.ticker} className="flex items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <p>
+                <span className="num font-semibold">{a.ticker}</span> · {label(a.choice)}
+                {a.choice !== "hold" && ` · ${a.allocation_pct}%`}
+                {a.beat_claude && <span className="ml-2 rounded bg-beat/10 px-1.5 py-0.5 text-xs font-semibold text-beat">Beat Claude</span>}
+              </p>
+              <p className="text-xs text-mute">
+                Stock {formatPct(a.stock_return)} · Claude: <span className="capitalize">{a.claude_call}</span>
+              </p>
+            </div>
+            <span className={`num shrink-0 font-semibold ${tone(a.dollar_vs_sp500)}`}>{formatSignedDollars(a.dollar_vs_sp500)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-mute">
+        Each amount is what that pick and stake added or lost against holding the {BENCHMARK_LABEL}.
+        {v.remainder_pct > 0 && ` ${v.remainder_pct}% unallocated tracked the index.`}
+      </p>
+      <ShareButtons text={v.share_text} url={v.share_url} day={v.day_number} />
+    </section>
+  );
+}
 
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[28rem] text-left text-sm">
-          <thead className="text-mute">
-            <tr className="border-b border-rule">
-              <th className="py-2 font-medium">Pick</th>
-              <th className="py-2 font-medium">Call</th>
-              <th className="py-2 font-medium">Size</th>
-              <th className="py-2 font-medium">vs {BENCHMARK_LABEL}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {verdict.attributions.map((a) => (
-              <tr key={a.ticker} className="border-b border-rule/70">
-                <td className="py-2 font-mono">{a.ticker}</td>
-                <td className="py-2 capitalize">{a.choice}</td>
-                <td className="py-2">{a.allocation_pct}%</td>
-                <td className="py-2 font-mono">{formatSignedDollars(a.dollar_vs_sp500)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="mt-4">
-        <ShareButtons shareText={verdict.share_text} shareUrl={verdict.share_url} />
-      </div>
+export function Recap({ r }: { r: NonNullable<TodayPayload["recap"]> }) {
+  return (
+    <section className="panel" aria-labelledby="recap">
+      <p className="eyebrow">Last settled result · Day {r.day_number} · {formatDate(r.session_date)}</p>
+      <h2 id="recap" className="mt-1 font-display text-2xl font-semibold">
+        Claude finished <span className={tone(r.claude_gap_vs_sp500)}>{formatSignedDollars(r.claude_gap_vs_sp500)}</span> vs {BENCHMARK_LABEL}
+      </h2>
+      <p className="mt-1 text-sm text-mute">On a $10,000 balance. The {BENCHMARK_LABEL} moved {formatPct(r.sp500_return)}.</p>
+      <ul className="mt-3 divide-y divide-rule border-t border-rule text-sm">
+        {r.cards.map((c) => (
+          <li key={c.ticker} className="flex items-center justify-between gap-3 py-2">
+            <span className="min-w-0 truncate"><span className="num font-semibold">{c.ticker}</span> <span className="text-mute">{c.name}</span></span>
+            <span className="shrink-0 text-right">
+              <span className="mr-3 text-xs capitalize text-mute">Claude: {c.claude_call}</span>
+              <span className="num">{formatPct(c.stock_return)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

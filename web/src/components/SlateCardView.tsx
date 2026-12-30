@@ -1,129 +1,60 @@
 "use client";
-
-import { useState } from "react";
-import { Choice } from "@/lib/constants";
+import type { Choice } from "@/lib/constants";
+import type { TodayPayload } from "@/lib/service";
 import { AllocationSlider } from "./AllocationSlider";
 
-export type CardViewModel = {
-  ticker: string;
-  name: string;
-  sector: string;
-  selection_reason: string;
-  question: string;
-  claude_call: Choice;
-  thesis: string;
-  evidence: Array<{ url: string; claim: string }>;
-  invalidation: string;
-  confidence: string;
-};
-
+type Card = NonNullable<TodayPayload["today"]>["cards"][number];
 type Props = {
-  card: CardViewModel;
-  choice: Choice | null;
-  allocation: number;
-  equity: number;
-  disabled?: boolean;
-  onChoice: (choice: Choice) => void;
-  onAllocation: (pct: number) => void;
+  card: Card; choice: Choice | null; allocation: number; equity: number; remainder: number;
+  disabled: boolean; sample: boolean; onChoice: (c: Choice | null) => void; onAllocation: (pct: number) => void;
 };
 
-export function SlateCardView({
-  card,
-  choice,
-  allocation,
-  equity,
-  disabled,
-  onChoice,
-  onAllocation,
-}: Props) {
-  const [open, setOpen] = useState(false);
-
+export function SlateCardView({ card, choice, allocation, equity, remainder, disabled, sample, onChoice, onAllocation }: Props) {
+  const option = (c: "beat" | "trail", text: string, on: string) => (
+    <button type="button" aria-pressed={choice === c} disabled={disabled} onClick={() => onChoice(choice === c ? null : c)}
+      className={`min-h-11 flex-1 rounded border text-sm font-semibold sm:max-w-40 ${choice === c ? `${on} border-transparent text-white` : "border-rule bg-white hover:border-ink disabled:opacity-40"}`}>
+      {text}
+    </button>
+  );
   return (
-    <article className="animate-rise border border-rule bg-white/70 p-5 shadow-soft backdrop-blur-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h3 className="font-display text-2xl text-ink">
-            {card.name}{" "}
-            <span className="font-mono text-base text-mute">{card.ticker}</span>
-          </h3>
-          <p className="mt-1 text-sm text-mute">
-            {card.sector} · {card.selection_reason}
-          </p>
-        </div>
+    <article className="panel">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h3 className="font-display text-xl font-semibold">{card.name} <span className="num ml-1 text-sm font-normal text-mute">{card.ticker}</span></h3>
+        <span className="shrink-0 text-xs text-mute">{card.sector}</span>
       </div>
-
-      <p className="mt-4 font-medium text-ink">{card.question}</p>
-
-      <div className="mt-3 flex gap-2">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onChoice("beat")}
-          className={`min-w-24 rounded px-4 py-2 text-sm font-semibold transition ${
-            choice === "beat"
-              ? "bg-beat text-white"
-              : "border border-rule bg-white text-ink hover:border-beat"
-          } disabled:opacity-40`}
-        >
-          Beat
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => onChoice("trail")}
-          className={`min-w-24 rounded px-4 py-2 text-sm font-semibold transition ${
-            choice === "trail"
-              ? "bg-trail text-white"
-              : "border border-rule bg-white text-ink hover:border-trail"
-          } disabled:opacity-40`}
-        >
-          Trail
-        </button>
+      <p className="mt-0.5 text-sm text-mute">{card.selection_reason}</p>
+      <p className="mt-4 font-medium">{card.question}</p>
+      <div className="mt-2 flex gap-2" role="group" aria-label={`Your call on ${card.ticker}`}>
+        {option("beat", "Beat", "bg-beat")}
+        {option("trail", "Trail", "bg-trail")}
       </div>
-
-      <AllocationSlider
-        ticker={card.ticker}
-        value={allocation}
-        equity={equity}
-        onChange={onAllocation}
-        disabled={disabled}
-      />
-
-      <button
-        type="button"
-        className="mt-4 text-sm font-medium text-accent underline-offset-2 hover:underline"
-        onClick={() => setOpen((v) => !v)}
-      >
-        {open ? "Hide Claude’s call" : "Show Claude’s call + thesis"}
-      </button>
-
-      {open ? (
-        <div className="mt-3 border-t border-rule pt-3 text-sm leading-relaxed">
-          <p>
-            <span className="font-semibold">Claude:</span>{" "}
-            <span className="uppercase tracking-wide">{card.claude_call}</span>{" "}
-            <span className="text-mute">({card.confidence})</span>
-          </p>
-          <p className="mt-2">{card.thesis}</p>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            {card.evidence.map((e) => (
-              <li key={e.url + e.claim}>
-                <a
-                  className="text-accent underline-offset-2 hover:underline"
-                  href={e.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {e.claim}
-                </a>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-mute">
-            <span className="font-semibold text-ink">Invalidation:</span> {card.invalidation}
-          </p>
+      {disabled && !choice ? (
+        <p className="mt-3 text-sm text-mute">No pick. This card tracks the S&amp;P 500.</p>
+      ) : (
+        <AllocationSlider ticker={card.ticker} value={allocation} equity={equity} remainder={remainder}
+          active={Boolean(choice)} disabled={disabled} onChange={onAllocation} />
+      )}
+      <details className="mt-4 border-t border-rule pt-3 text-sm">
+        <summary className="cursor-pointer font-medium text-accent">{sample ? "See the sample Claude call" : "See Claude’s call"}</summary>
+        <div className="mt-3 space-y-2 leading-relaxed">
+          <p><strong className="capitalize">{card.claude_call}</strong> <span className="text-mute">· {card.confidence} confidence · {sample ? "sample for preview" : "model estimate"}</span></p>
+          <p>{card.thesis}</p>
+          {card.evidence.length > 0 && (
+            <ul className="list-disc space-y-1 pl-5">
+              {card.evidence.map((e, i) => (
+                <li key={i}><a className="text-accent underline" href={e.url} target="_blank" rel="noreferrer noopener">{e.claim}</a></li>
+              ))}
+            </ul>
+          )}
+          <p><strong>What would prove it wrong:</strong> {card.invalidation}</p>
+          {card.risks.length > 0 && (
+            <div>
+              <strong>Risks</strong>
+              <ul className="list-disc space-y-1 pl-5">{card.risks.map((r, i) => <li key={i}>{r}</li>)}</ul>
+            </div>
+          )}
         </div>
-      ) : null}
+      </details>
     </article>
   );
 }
