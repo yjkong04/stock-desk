@@ -157,6 +157,10 @@ the first full run.
   file no separate fourth quarter, so in early May the newest quarter can be September's. The cost, on
   2026-12-30: cash-to-debt fell from 430 companies to 268 (76 of the 162 lost had debt from before 2025), and
   20 companies, such as Citigroup and Duke Energy, have no ratios because the SEC's data for them ends by March.
+- **Research follows the same limit** for its ratios, its score and the peers it compares with. The filings
+  themselves stay on the page with their dates, and a note names what was left out. A score built on fewer
+  categories isn't a better one: on 2026-12-30, of the 18 S&P 500 scores that moved by 10 points or more, 14 rose,
+  10 of them because every figure behind their financial health category was dropped.
 - **Backup revenue tags** (`edgar.BACKUP_FACT_TAGS`) fill only the periods that the main tags don't cover.
 
 ## News

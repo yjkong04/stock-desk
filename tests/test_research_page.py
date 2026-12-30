@@ -1,3 +1,5 @@
+from datetime import date, datetime, timezone
+
 import pytest
 
 from desk import clock, config, db, metrics
@@ -162,6 +164,8 @@ def _paths(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(config, "FIDELITY_DIR", tmp_path / "no-fidelity-here")
     monkeypatch.setattr(config, "EXPENSE_RATIOS_PATH", tmp_path / "er.csv")
+    # The filings in these tests have fixed dates, and the page leaves out old ones, so today is fixed too.
+    monkeypatch.setattr(clock, "utcnow", lambda: datetime(2026, 12, 1, tzinfo=timezone.utc))
 
 
 def _fake_price_rows(ticker: str) -> list[dict]:
@@ -289,7 +293,7 @@ def test_peer_metrics_skips_tickers_outside_focus_sector(tmp_path, monkeypatch):
     monkeypatch.setattr(research_page, "_fundamentals_history", _history)
     monkeypatch.setattr(research_page, "_price_history", lambda t: _fake_price_rows(t))
 
-    peers = research_page._peer_metrics(conn, "AAPL", "Technology")
+    peers = research_page._peer_metrics(conn, "AAPL", "Technology", date(2026, 12, 1))
     conn.close()
 
     assert "MSFT" in peers
@@ -335,7 +339,7 @@ def test_peer_metrics_never_mixes_quarterly_and_annual_totals_in_growth_rate(tmp
     monkeypatch.setattr(research_page, "_fundamentals_history", lambda t: mixed_history)
     monkeypatch.setattr(research_page, "_price_history", lambda t: _fake_price_rows(t))
 
-    peers = research_page._peer_metrics(conn, "AAPL", "Technology")
+    peers = research_page._peer_metrics(conn, "AAPL", "Technology", date(2026, 12, 1))
     conn.close()
 
     # Correct (quarterly_only-filtered) comparison: latest quarter (105, 2025-12-31) has no
@@ -354,8 +358,8 @@ def test_peer_metrics_returns_empty_without_a_sector(tmp_path, monkeypatch):
     from datetime import datetime, timezone
     db.add_ticker(conn, "MSFT", datetime(2026, 1, 1, tzinfo=timezone.utc))
 
-    assert research_page._peer_metrics(conn, "AAPL", None) == {}
-    assert research_page._peer_metrics(conn, "AAPL", "") == {}
+    assert research_page._peer_metrics(conn, "AAPL", None, date(2026, 12, 1)) == {}
+    assert research_page._peer_metrics(conn, "AAPL", "", date(2026, 12, 1)) == {}
     conn.close()
 
 
@@ -472,3 +476,65 @@ def test_notes_can_be_cleared(conn, notes_page):
     notes_page.text_area(key="notes-AAA").set_value("")
     _press(notes_page, "save-notes-AAA")
     assert db.get_research_notes(conn, "AAA") == "" and "No notes yet." in _page_text(notes_page)
+
+
+def _years(first, second, year):
+    """Two full years of a flow metric, the second ending on 30 September of `year`."""
+    return [_duration_fact(value, f"{y - 1}-10-01", f"{y}-09-30") for y, value in ((year - 1, first), (year, second))]
+
+
+def _open_research(tmp_path, monkeypatch, history: dict) -> str:
+    """Everything the Research page shows for a company with these filings."""
+    from desk.ui.pages import research_page
+
+    _paths(tmp_path, monkeypatch)
+    monkeypatch.setattr(research_page, "_overview", _fake_overview)
+    monkeypatch.setattr(research_page, "_price_history", _fake_price_rows)
+    monkeypatch.setattr(research_page, "_fundamentals_history", lambda t: history)
+    at = open_app("Research")
+    at.text_input[0].set_value("AAPL")
+    at.run()
+    assert not at.exception
+    return " ".join(m.value for m in at.markdown)
+
+
+def test_old_filings_are_shown_but_not_used_for_ratios_or_the_score(tmp_path, monkeypatch):
+    # A company whose filings stop in 2023 used to get price multiples against today's market cap, and a score.
+    page = _open_research(tmp_path, monkeypatch, {"revenue": _years(8e8, 1e9, 2023), "net_income": _years(8e7, 1e8, 2023)})
+    for label in ("Price/Sales", "Price/Earnings", "Net margin", "Revenue growth"):
+        assert label not in page
+    assert "only 1 of 5 categories" in page  # the prices
+    assert "Trend" in page and "2023-09-30" in page  # what was reported is still there
+    assert "more than 240 days old: Revenue (2023-09-30), Net income (2023-09-30)." in page
+    assert "don't cover a full year" not in page  # they do, so that isn't the reason
+
+
+def test_one_old_figure_only_removes_the_ratios_that_need_it(tmp_path, monkeypatch):
+    page = _open_research(tmp_path, monkeypatch, {
+        "revenue": _years(8e8, 1e9, 2026), "net_income": _years(8e7, 1e8, 2026),
+        "cash": [_fact(5e8, "2026-09-30")], "long_term_debt": [_fact(2e8, "2013-09-30")]})
+    assert "Cash-to-debt" not in page
+    assert "Price/Sales" in page and "Net margin" in page
+    assert "more than 240 days old: Long-term debt (2013-09-30)." in page
+
+
+def test_recent_filings_get_no_note_about_old_figures(tmp_path, monkeypatch):
+    page = _open_research(tmp_path, monkeypatch, {"revenue": _years(8e8, 1e9, 2026), "net_income": _years(8e7, 1e8, 2026)})
+    assert "Price/Sales" in page
+    assert "days old" not in page
+
+
+def test_peers_are_not_compared_on_old_filings(tmp_path, monkeypatch):
+    from desk.ui.pages import research_page
+
+    _paths(tmp_path, monkeypatch)
+    conn = db.connect(config.DB_PATH)
+    db.add_ticker(conn, "MSFT", datetime(2026, 1, 1, tzinfo=timezone.utc))
+    monkeypatch.setattr(research_page, "_overview", _fake_overview)
+    monkeypatch.setattr(research_page, "_price_history", _fake_price_rows)
+    monkeypatch.setattr(research_page, "_fundamentals_history", lambda t: {
+        "revenue": _years(8e8, 1e9, 2023), "net_income": _years(8e7, 1e8, 2026)})
+    peer = research_page._peer_metrics(conn, "AAPL", "Technology", date(2026, 12, 1))["MSFT"]
+    conn.close()
+    assert "price_to_sales" not in peer and "revenue_yoy_growth" not in peer
+    assert "price_to_earnings" in peer and "net_income_yoy_growth" in peer
