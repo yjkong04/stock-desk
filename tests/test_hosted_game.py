@@ -196,11 +196,14 @@ def test_invalid_allocations_rejected(bad):
 
 
 def test_nan_and_non_finite_allocation_rejected():
+    bad_float = hg.Pick("A", "beat", 20)
+    object.__setattr__(bad_float, "allocation_pct", math.nan)
     with pytest.raises(hg.AllocationError):
-        # type: ignore[arg-type]
-        hg.validate_picks([hg.Pick("A", "beat", math.nan)], ["A"])  # noqa: not an int path
+        hg.validate_picks([bad_float], ["A"])
+    bad_bool = hg.Pick("A", "beat", 20)
+    object.__setattr__(bad_bool, "allocation_pct", True)
     with pytest.raises(hg.AllocationError):
-        hg.validate_picks([hg.Pick("A", "beat", True)], ["A"])  # type: ignore[arg-type]
+        hg.validate_picks([bad_bool], ["A"])
 
 
 def test_ten_for_one_split_does_not_look_like_minus_ninety():
