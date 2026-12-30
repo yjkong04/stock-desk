@@ -108,10 +108,14 @@ def test_failing_commit_blocks_and_is_checked_again_next_turn(repo):
     assert repo.runs() == 2
 
 
-def test_branch_commits_are_checked_when_nothing_was_remembered(repo):
-    repo.git("checkout", "-q", "-b", "feature/x")
+def test_commit_is_checked_when_nothing_was_remembered(repo):
     repo.commit("app.py", "x = 2\n")
     (repo.fake / "fail").touch()
     assert repo.stop()["decision"] == "block"
     repo.start_turn()
     assert repo.stop()["decision"] == "block"
+    (repo.fake / "fail").unlink()
+    assert repo.stop() == {}
+    assert repo.runs() == 3
+    repo.stop()
+    assert repo.runs() == 3

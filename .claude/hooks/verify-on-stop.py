@@ -53,26 +53,22 @@ def memory_file(root: str) -> str:
     return os.path.join(root, git(root, "rev-parse", "--git-path", "verify-on-stop-head").strip())
 
 
+def has_memory(root: str) -> bool:
+    return os.path.exists(memory_file(root))
+
+
 def remembered_commit(root: str) -> str:
-    try:
-        with open(memory_file(root), encoding="utf-8") as f:
-            return resolve_commit(root, f.read().strip())
-    except FileNotFoundError:
+    """The remembered commit, or "" if there is none or git no longer has it."""
+    if not has_memory(root):
         return ""
+    with open(memory_file(root), encoding="utf-8") as f:
+        return resolve_commit(root, f.read().strip())
 
 
 def remember_commit(root: str, commit: str) -> None:
-    if commit:
-        with open(memory_file(root), "w", encoding="utf-8") as f:
-            f.write(commit + "\n")
-
-
-def branch_point(root: str, head: str) -> str:
-    """Where head left main. Used only if nothing was remembered before this turn."""
-    for main in ("origin/main", "main"):
-        if resolve_commit(root, main):
-            return git(root, "merge-base", main, head, check=False).strip()
-    return ""
+    # An empty commit means "check on the next stop".
+    with open(memory_file(root), "w", encoding="utf-8") as f:
+        f.write(commit + "\n")
 
 
 def commits_need_check(root: str, base: str, head: str) -> bool:
@@ -108,14 +104,13 @@ def main() -> None:
     if payload.get("hook_event_name") == "UserPromptSubmit":
         # Never overwrite: this event can also fire mid-turn, after the agent has committed.
         # Print nothing, because Claude Code adds this event's output to the prompt.
-        if not remembered_commit(root):
+        if head and not has_memory(root):
             remember_commit(root, head)
         return
 
     base = remembered_commit(root)
-    if head and not base:
-        base = branch_point(root, head)
-        remember_commit(root, base)  # keep it in case this check fails
+    if not base:
+        remember_commit(root, "")  # so the next prompt can't mark head as checked if this fails
 
     if not (any(needs_check(path) for path in changed_paths(root))
             or commits_need_check(root, base, head)):
@@ -146,7 +141,7 @@ def main() -> None:
 
     tail = (result.stdout or "")[-2000:]
     if result.returncode == 127 or (result.returncode and missing_tool):
-        report_missing_tool(missing_tool or tail)
+        report_missing_tool(tail)  # includes uv's own error when it couldn't start
     elif result.returncode:
         # head stays unremembered, so the next turn checks these commits again.
         print(

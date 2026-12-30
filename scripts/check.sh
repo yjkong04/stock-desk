@@ -21,12 +21,19 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 # Confirm both tools exist in the project env before spending time on tests.
-# If uv itself fails here (for example on a broken pyproject.toml), set -e stops with
-# uv's error, which is an ordinary check failure.
+set +e
 missing=$(uv run --no-sync sh -c '
     for tool in pytest pyright; do
         command -v "$tool" >/dev/null 2>&1 || echo "$tool"
     done')
+probe_code=$?
+set -e
+if [ "$probe_code" -ne 0 ]; then
+    # uv couldn't start. `uv export --frozen` reads pyproject.toml and uv.lock without needing
+    # Python, so if it fails too, the config is broken and that is an ordinary check failure.
+    uv export --frozen --offline --quiet >/dev/null
+    missing_tool "uv could not start the project env (see the error above). Try: uv sync --locked"
+fi
 if [ -n "$missing" ]; then
     missing_tool "Missing from the project env: $(echo $missing). Install deps with: uv sync --locked"
 fi
