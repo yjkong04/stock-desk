@@ -108,6 +108,58 @@ def test_ungrounded_numbers_rejects_fabricated_figures():
     assert any("123.45" in t for t in bad)
 
 
+def test_ungrounded_numbers_percent_not_grounded_by_stock_price():
+    # Blocking repro from verification: close: 94.6 must not ground a fabricated 94.6%.
+    a = analyst.TickerAnalysis(
+        summary="Secret 94.6% growth.", action="buy", size_pct=0.1, thesis="Because.",
+        evidence=[analyst.Evidence(url="https://news.example/1", claim="up 94.6%")],
+        risks=["r"], confidence="medium", invalidation="If it drops.")
+    prod = {"recent_closes": [{"close": 94.6}],
+            "fundamentals": {"revenue": {"value": 100}, "net_income": {"value": 10}}}
+    assert "94.6%" in analyst.ungrounded_numbers(a, prod)
+
+
+def test_ungrounded_numbers_percent_not_grounded_by_bare_integer():
+    a = analyst.TickerAnalysis.model_validate(dict(
+        GOOD, summary="Only 1% downside.", action="hold", size_pct=0,
+        evidence=[{"url": "https://news.example/1", "claim": "flat"}]))
+    data = {"citable_sources": 1, "fundamentals": {"revenue": {"value": 100}}}
+    assert "1%" in analyst.ungrounded_numbers(a, data)
+
+
+def test_ungrounded_numbers_allows_percent_from_rate_fields_and_bundle_text():
+    a = analyst.TickerAnalysis.model_validate(dict(
+        GOOD,
+        summary="Margin 15% after news said 12%.",
+        thesis="Momentum 5%.",
+        evidence=[{"url": "https://news.example/1", "claim": "Grew 10%"}],
+        action="hold", size_pct=0,
+    ))
+    data = {
+        "ratios": {"net_margin": {"value": 0.15}, "revenue_yoy_growth": {"value": 0.10}},
+        "quant_signals": {"momentum_21d": 0.05},
+        "news": [{"headline": "Guidance implies 12% growth", "url": "https://news.example/1"}],
+    }
+    assert analyst.ungrounded_numbers(a, data) == []
+
+
+def test_ungrounded_numbers_allows_dollar_from_price_but_not_from_percent():
+    a = analyst.TickerAnalysis.model_validate(dict(
+        GOOD,
+        summary="Traded at $94.60.",
+        thesis="Not worth $15.",  # 15% margin must not ground a $15 claim
+        evidence=[{"url": "https://news.example/1", "claim": "close"}],
+        action="hold", size_pct=0,
+    ))
+    data = {
+        "recent_closes": [{"close": 94.6}],
+        "ratios": {"net_margin": {"value": 0.15}},
+    }
+    bad = analyst.ungrounded_numbers(a, data)
+    assert "$94.60" not in bad
+    assert any("15" in t for t in bad)
+
+
 def test_prompt_requires_falsifiable_invalidation_and_says_sp500_not_spy():
     p = analyst.build_prompt("AAA", {}, {"cash_pct": 1.0, "citable_sources": 1}, [], [])
     head = p.split("<data>")[0]

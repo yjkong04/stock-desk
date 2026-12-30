@@ -220,6 +220,15 @@ def unverified_sources(analysis: TickerAnalysis, allowed_urls: set[str]) -> list
 
 _MONEY_RE = re.compile(r"\$\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*([bBmMkKtT])?\b")
 _PERCENT_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)\s*%")
+# Keys whose numeric leaves are prices or dollar amounts — never used to ground a "%" citation.
+_MONEY_LEAF_KEYS = frozenset({
+    "close", "open", "high", "low", "adj_close", "price", "market_cap",
+})
+# Keys (or parent metric names) whose values are rates/returns — never used to ground a "$" citation.
+_PERCENT_KEY_RE = re.compile(
+    r"(growth|margin|return|yield|rate|pct|percent|drawdown|momentum|volatility|rsi|zscore)",
+    re.I,
+)
 
 
 def _parse_money_token(amount: str, suffix: str | None) -> float:
@@ -230,45 +239,98 @@ def _parse_money_token(amount: str, suffix: str | None) -> float:
     return value * mult
 
 
-def _collect_bundle_numbers(obj, into: set[float]) -> None:
-    if isinstance(obj, bool) or obj is None:
-        return
-    if isinstance(obj, (int, float)):
-        into.add(float(obj))
-        return
-    if isinstance(obj, dict):
-        for v in obj.values():
-            _collect_bundle_numbers(v, into)
-        return
-    if isinstance(obj, (list, tuple)):
-        for v in obj:
-            _collect_bundle_numbers(v, into)
+def _within_tol(cited: float, value: float, *, relative_tol: float, absolute_tol: float) -> bool:
+    return abs(cited - value) <= max(absolute_tol, relative_tol * max(abs(cited), abs(value), 1.0))
 
 
-def _number_matches(cited: float, allowed: set[float], *, relative_tol: float = 0.02,
-                    absolute_tol: float = 0.05) -> bool:
-    """Accept exact matches and ordinary rounding (e.g. 10.4% from 0.104, $1.2B from 1.23e9)."""
+def _money_matches(cited: float, allowed: set[float], *, relative_tol: float = 0.02,
+                   absolute_tol: float = 0.05) -> bool:
+    """Dollar figures match only monetary/price amounts — no percent-scale reinterpretation."""
+    return any(_within_tol(cited, value, relative_tol=relative_tol, absolute_tol=absolute_tol)
+               for value in allowed)
+
+
+def _percent_matches(cited: float, allowed: set[float], *, relative_tol: float = 0.02,
+                     absolute_tol: float = 0.05) -> bool:
+    """Percent figures match rate fields (0.104 or 10.4) and `%` text in the bundle — never prices."""
     for value in allowed:
-        if abs(cited - value) <= max(absolute_tol, relative_tol * max(abs(cited), abs(value), 1.0)):
+        if _within_tol(cited, value, relative_tol=relative_tol, absolute_tol=absolute_tol):
             return True
-        # Percent figures are often written as 10.4% while the bundle stores 0.104.
-        if abs(cited) <= 1000 and abs(cited / 100.0 - value) <= max(absolute_tol / 100.0,
-                                                                     relative_tol * max(abs(value), 1e-9)):
-            return True
-        if abs(value) <= 1000 and abs(cited - value * 100.0) <= max(absolute_tol,
-                                                                    relative_tol * max(abs(cited), 1.0)):
+        # Bundle stores margins/growth as decimals (0.104); analysis writes 10.4%.
+        if abs(cited) <= 1000 and _within_tol(
+                cited / 100.0, value, relative_tol=relative_tol, absolute_tol=absolute_tol / 100.0):
             return True
     return False
+
+
+def _classify_number(key: str, value: float, metric_key: str | None,
+                     money: set[float], percent: set[float]) -> None:
+    if key in _MONEY_LEAF_KEYS:
+        money.add(value)
+        return
+    if key == "value":
+        context = metric_key or ""
+        if _PERCENT_KEY_RE.search(context):
+            percent.add(value)
+        else:
+            # Fundamentals facts (revenue, cash, …) and other non-rate metric values are monetary.
+            money.add(value)
+        return
+    if _PERCENT_KEY_RE.search(key):
+        percent.add(value)
+        return
+    # Bare counts, sizes, flags, etc. ground neither "$" nor "%" citations.
+
+
+def _collect_typed_bundle_numbers(data: dict) -> tuple[set[float], set[float]]:
+    """Split bundle numbers into monetary vs percent/rate buckets.
+
+    Stock prices and bare integers must not ground a `%` claim, and percent/rate fields must not
+    ground a `$` claim.
+    """
+    money: set[float] = set()
+    percent: set[float] = set()
+
+    def walk(obj, metric_key: str | None = None) -> None:
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if isinstance(value, bool) or value is None:
+                    continue
+                if isinstance(value, (int, float)):
+                    _classify_number(key, float(value), metric_key, money, percent)
+                elif isinstance(value, dict):
+                    walk(value, metric_key=key)
+                elif isinstance(value, (list, tuple)):
+                    walk(value, metric_key=key)
+                elif isinstance(value, str):
+                    _collect_numbers_from_text(value, money, percent)
+            return
+        if isinstance(obj, (list, tuple)):
+            for item in obj:
+                walk(item, metric_key=metric_key)
+            return
+        if isinstance(obj, str):
+            _collect_numbers_from_text(obj, money, percent)
+
+    walk(data)
+    return money, percent
+
+
+def _collect_numbers_from_text(text: str, money: set[float], percent: set[float]) -> None:
+    for match in _MONEY_RE.finditer(text):
+        money.add(_parse_money_token(match.group(1), match.group(2)))
+    for match in _PERCENT_RE.finditer(text):
+        percent.add(float(match.group(1)))
 
 
 def ungrounded_numbers(analysis: TickerAnalysis, data: dict) -> list[str]:
     """Dollar and percent figures in the analysis text that do not appear (within rounding) in `data`.
 
-    Scans summary, thesis, risks, invalidation, and every evidence claim. Returns the cited tokens
-    that could not be grounded — empty when every cited figure matches the input bundle.
+    Scans summary, thesis, risks, invalidation, and every evidence claim. `$` citations are checked
+    only against monetary/price amounts; `%` citations only against rate/return/growth/margin fields
+    and `%` text already in the bundle — never against `recent_closes` prices or bare counts.
     """
-    allowed: set[float] = set()
-    _collect_bundle_numbers(data, allowed)
+    money, percent = _collect_typed_bundle_numbers(data)
     texts = [analysis.summary, analysis.thesis, analysis.invalidation, *analysis.risks,
              *(e.claim for e in analysis.evidence)]
     bad: list[str] = []
@@ -277,13 +339,13 @@ def ungrounded_numbers(analysis: TickerAnalysis, data: dict) -> list[str]:
         for match in _MONEY_RE.finditer(text):
             token = match.group(0).strip()
             cited = _parse_money_token(match.group(1), match.group(2))
-            if token not in seen and not _number_matches(cited, allowed):
+            if token not in seen and not _money_matches(cited, money):
                 bad.append(token)
                 seen.add(token)
         for match in _PERCENT_RE.finditer(text):
             token = match.group(0).strip()
             cited = float(match.group(1))
-            if token not in seen and not _number_matches(cited, allowed):
+            if token not in seen and not _percent_matches(cited, percent):
                 bad.append(token)
                 seen.add(token)
     return bad
