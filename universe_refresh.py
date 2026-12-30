@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Protocol
 
-from desk import clock, config, db, lock, signals, splits, valuation
+from desk import clock, config, db, lock, signals, slate, splits, valuation
 from desk.fetch import company, prices, throttle
 from desk.fetch.edgar import Edgar, quarterly_only, trailing_year
 
@@ -159,14 +160,15 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                 overview = throttle.call_with_backoff(deps.company_overview, t)
                 market_cap = overview.get("market_cap")
                 # Hosted-game slate selection needs sector + issuer CIK without live lookups at
-                # selection time. Cache them beside the candidate row; missing values stay None.
+                # selection time. A value this fetch lacks keeps its cached one, or stays None.
                 try:
                     issuer_id = str(deps.edgar.cik(t))
                 except Exception:
                     issuer_id = None
-                db.upsert_universe_company_profile(
-                    conn, t, sector=overview.get("sector"), issuer_id=issuer_id,
-                    market_cap=float(market_cap) if market_cap is not None else None, now=now,
+                usable_cap = market_cap is not None and math.isfinite(market_cap) and market_cap > 0
+                kept = db.upsert_universe_company_profile(
+                    conn, t, sector=slate.known_sector(overview.get("sector")), issuer_id=issuer_id,
+                    market_cap=float(market_cap) if usable_cap else None, now=now,
                     name=overview.get("name"),
                 )
                 ratios = valuation.compute_ratios({key: periods[-1] for key, periods in history.items()},
@@ -191,6 +193,8 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                 # both), so note it on the run record rather than letting a status check alone
                 # imply full coverage.
                 note = None if market_cap is not None else "market_cap unavailable (yfinance) -- price_to_sales not computed"
+                if kept:
+                    note = "; ".join(filter(None, [note, f"kept cached {', '.join(kept)}"]))
                 db.record_universe_ticker(conn, run_id, t, "ok", note)
                 ok += 1
                 refreshed.append(t)

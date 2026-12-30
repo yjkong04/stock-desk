@@ -483,3 +483,66 @@ def test_merging_dotted_candidates_keeps_the_dashed_metric(tmp_path):
     db.merge_dotted_universe_candidates(conn)
     assert db.universe_metrics_wide(conn) == [{"ticker": "BF-B", "name": "Brown Forman", "net_margin": 0.2}]
     assert conn.execute("SELECT COUNT(*) FROM universe_metrics").fetchone()[0] == 1
+
+
+def _refresh_profile(tmp_path, monkeypatch, overview, now=NOW, edgar=None):
+    csv_path = tmp_path / "candidates.csv"
+    csv_path.write_text("ticker,name\nAAA,Alpha Co\n")
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    db_path = tmp_path / "desk.db"
+    deps = universe_refresh.Deps(
+        edgar=edgar or FakeEdgar({"AAA": _fundamentals_row()}),
+        company_overview=lambda t: overview,
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+    )
+    assert universe_refresh.run_fundamentals(now=now, db_path=db_path, lock_path=tmp_path / "f.lock",
+                                             deps=deps) == "ok"
+    conn = db.connect(db_path)
+    profile = db.universe_company_profiles(conn)[0]
+    note = conn.execute("SELECT error FROM universe_run_tickers ORDER BY run_id DESC LIMIT 1").fetchone()[0]
+    conn.close()
+    return profile, note
+
+
+LATER = datetime(2026, 12, 8, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("failed", [
+    {"sector": None, "market_cap": None},  # company.overview's real failure shape
+    {"sector": "Unknown", "market_cap": 0.0},
+])
+def test_failed_overview_keeps_cached_profile(tmp_path, monkeypatch, failed):
+    first, _ = _refresh_profile(tmp_path, monkeypatch, {"sector": "Technology", "market_cap": 5e6})
+    kept, note = _refresh_profile(tmp_path, monkeypatch, failed, now=LATER)
+    assert kept == first  # values and the original timestamp both survive
+    assert "cached" in note and "market_cap" in note
+
+
+def test_partial_overview_updates_only_what_it_has(tmp_path, monkeypatch):
+    _refresh_profile(tmp_path, monkeypatch, {"sector": "Technology", "market_cap": 5e6})
+    kept, note = _refresh_profile(tmp_path, monkeypatch, {"sector": "Industrials", "market_cap": None}, now=LATER)
+    assert (kept["sector"], kept["market_cap"]) == ("Industrials", 5e6)
+    assert kept["profile_updated_at"] == clock.iso(NOW)
+    assert "cached market_cap" in note
+
+
+def test_failed_cik_lookup_keeps_cached_issuer(tmp_path, monkeypatch):
+    class NoCik(FakeEdgar):
+        def cik(self, ticker):
+            raise ConnectionError("down")
+
+    overview = {"sector": "Technology", "market_cap": 5e6}
+    first, _ = _refresh_profile(tmp_path, monkeypatch, overview)
+    kept, note = _refresh_profile(tmp_path, monkeypatch, overview, now=LATER,
+                                  edgar=NoCik({"AAA": _fundamentals_row()}))
+    assert kept == first
+    assert "cached issuer_id" in note
+
+
+def test_complete_overview_replaces_cached_profile(tmp_path, monkeypatch):
+    _refresh_profile(tmp_path, monkeypatch, {"sector": "Technology", "market_cap": 5e6})
+    fresh, note = _refresh_profile(tmp_path, monkeypatch, {"sector": "Industrials", "market_cap": 6e6}, now=LATER)
+    assert (fresh["sector"], fresh["market_cap"]) == ("Industrials", 6e6)
+    assert fresh["profile_updated_at"] == clock.iso(LATER)
+    assert note is None

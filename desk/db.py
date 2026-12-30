@@ -429,14 +429,19 @@ def upsert_universe_company_profile(
     market_cap: float | None,
     now: datetime,
     name: str | None = None,
-) -> None:
+) -> list[str]:
     """Cache sector / issuer CIK / market cap for slate selection. Never invents missing values.
 
     Callers (universe refresh, hosted-game prep) supply overview + EDGAR CIK; unit tests seed
     these fields directly so selection never needs a live network call.
+
+    A None leaves the cached value in place, so one failed fetch doesn't empty the cache. Returns the
+    fields kept that way. While any is kept, `profile_updated_at` stays at its earlier time.
     """
     t = dashed_share_class(normalize_ticker(ticker))
-    row = conn.execute("SELECT ticker, name FROM universe_candidates WHERE ticker=?", (t,)).fetchone()
+    row = conn.execute("SELECT sector, issuer_id, market_cap, profile_updated_at "
+                       "FROM universe_candidates WHERE ticker=?", (t,)).fetchone()
+    kept: list[str] = []
     if row is None:
         if not name:
             raise ValueError(f"{t} is not in the universe candidates table.")
@@ -446,14 +451,19 @@ def upsert_universe_company_profile(
             (t, name, clock.iso(now), sector, issuer_id, market_cap, clock.iso(now)),
         )
     else:
+        new = {"sector": sector, "issuer_id": issuer_id, "market_cap": market_cap}
+        kept = [k for k, v in new.items() if v is None and row[k] is not None]
+        merged = {k: row[k] if v is None else v for k, v in new.items()}
+        stamp = row["profile_updated_at"] if kept else clock.iso(now)
         conn.execute(
             "UPDATE universe_candidates SET sector=?, issuer_id=?, market_cap=?, profile_updated_at=? "
             "WHERE ticker=?",
-            (sector, issuer_id, market_cap, clock.iso(now), t),
+            (merged["sector"], merged["issuer_id"], merged["market_cap"], stamp, t),
         )
         if name:
             conn.execute("UPDATE universe_candidates SET name=? WHERE ticker=?", (name, t))
     conn.commit()
+    return kept
 
 
 def universe_company_profiles(conn) -> list[dict]:

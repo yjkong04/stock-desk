@@ -11,6 +11,13 @@ portfolio or approve/reject points game.
 | Slate selector | `desk/slate.py` | Exact 5, 10-session cooldown, dual-class CIK dedupe, ≤2/sector |
 | Cached sector / CIK | `universe_candidates` columns + fundamentals refresh | No live network in unit tests |
 
+## Behavior notes
+
+- Settlement adds each pick's weighted excess to the S&P 500 return. This equals the weighted sum of returns,
+  and a portfolio that only tracks the index matches it exactly.
+- The selector fills every target bucket before using fallback picks.
+- A failed profile fetch keeps the cached sector, issuer CIK and market cap, and says so in the run note.
+
 ## Acceptance
 
 - Default / custom / zero / Trail / partial / missed-day / invalid allocations behave as specified.
