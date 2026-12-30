@@ -1,43 +1,76 @@
-# Hosted game — deployment & secrets
+# Hosted game: deployment and secrets
 
-Concise checklist for Vercel (Next.js `web/`) + Neon Postgres + GitHub Actions nightly.
+Vercel serves the Next.js app in `web/`, Neon Postgres holds game data, and GitHub Actions runs the nightly job.
 
 ## Environment variables
 
-| Name | Where | Purpose |
-|---|---|---|
-| `DATABASE_URL` | Vercel **and** GitHub Actions secret | Neon Postgres connection string (publisher writes; app reads) |
-| `ANTHROPIC_API_KEY` | GitHub Actions secret (nightly) | Messages API for `analyze_hosted_card` |
-| `STOCK_DESK_CLAUDE_RUNNER` | GitHub Actions env (set to `api` in the workflow) | Force API runner on the publisher |
-| `FINNHUB_API_KEY` | GitHub Actions secret | News bundle for hosted cards |
-| `FRED_API_KEY` | GitHub Actions secret | Optional macro context in bundles |
-| `SEC_USER_AGENT` | GitHub Actions secret | SEC identification string (`Name email@…`) |
+| Name | Where | Required | Purpose |
+|---|---|---|---|
+| `DATABASE_URL` | Vercel env var and GitHub Actions secret | Yes | Neon Postgres connection string. Use the pooled URL on Vercel. |
+| `ANTHROPIC_API_KEY` | GitHub Actions secret | Yes | Claude's call on each card |
+| `STOCK_DESK_CLAUDE_RUNNER=api` | Set in `.github/workflows/hosted-nightly.yml` | Yes | Makes the job use the Anthropic API. Nothing to add by hand. |
+| `SEC_USER_AGENT` | GitHub Actions secret | Yes | `Your Name you@example.com`, used to look up SEC issuer IDs |
+| `FINNHUB_API_KEY` | GitHub Actions secret | Recommended | Company news. Without it Claude sees only SEC filings, and more cards come back as Hold. |
 
-Local Streamlit desk keeps using `.env` as today. Do **not** commit secrets.
+Vercel needs only `DATABASE_URL`. Keep secrets out of git.
 
 ## One-time setup
 
-1. **Neon:** create a project, copy the pooled `DATABASE_URL`, apply `db/hosted_schema.sql` (the nightly workflow also applies it idempotently).
-2. **GitHub Actions:** add the secrets above. Workflow: `.github/workflows/hosted-nightly.yml` (weekday after the cash close; supports `workflow_dispatch` + dry-run).
-3. **Vercel:** import the repo, set Root Directory to `web`, add `DATABASE_URL`, deploy. Until `DATABASE_URL` is set, the app runs in **local preview mode** with seeded fixtures (logged once on the server).
-4. Confirm `STOCK_DESK_CLAUDE_RUNNER=api` only on the hosted nightly job — local desk defaults to `cli`.
+1. **Neon:** create a project and apply the schema: `psql "$DATABASE_URL" -f db/hosted_schema.sql`.
+   The file is safe to re-run, and the nightly job applies it on every run.
+2. **GitHub Actions:** add the secrets in Settings → Secrets and variables → Actions.
+   Run the "Hosted nightly" workflow by hand after a market close to publish the first slate.
+3. **Vercel:** import the repo, set Root Directory to `web`, add `DATABASE_URL`, and deploy.
 
-## Smoke checks after deploy
+## Schedule
 
-- `GET /` shows “Are you smarter than the S&P 500?” and the disclaimer in the footer.
-- `GET /api/today`, `/api/leaderboard`, `/api/practice` return 200.
-- `POST /api/picks` rejects totals `>100%`, per-name `>50%`, and non-5% steps.
-- Rendered HTML contains **zero** user-facing `"SPY"` strings (benchmark is always **S&P 500**).
-- Starting balance is **$10,000** (default 20% = $2,000/pick).
+- 23:00 UTC Monday–Friday: settle finished slates, then publish the slate for the next session.
+- 11:00 UTC Tuesday–Saturday: retry. It does nothing if the evening run succeeded.
+- Scheduled runs skip themselves while `DATABASE_URL` is unset. A manual run during market hours settles but doesn't publish.
 
-## Local preview (no Neon)
+## When the job fails
+
+- **Exit 2:** a required variable is missing. The log names it.
+- **`Settlement of … deferred`:** an opening price is missing. Tonight's slate was still published and the next run retries.
+  Later slates wait behind it because balances compound. If a company was delisted and the price will never arrive,
+  that needs a manual decision about how to settle it.
+- **`MarketDataError`:** the price provider returned nothing. The morning run retries.
+- **`ClaudeError`:** the Anthropic API failed. No partial slate is published.
+
+## Checks after deploy
+
+- `/` shows "Are you smarter than the S&P 500?" and the disclaimer.
+- `/api/today`, `/api/leaderboard`, and `/api/practice` return 200. `/api/today` reports `"mode": "live"`.
+- `POST /api/picks` with a 55% stake returns 400.
+
+## Local preview and tests
 
 ```bash
-cd web
-npm install
-npm test
-npm run build
-npm run start
+uv run python scripts/hosted_nightly.py --dry-run   # offline, synthetic data
+cd web && npm ci && npm test && npm run build && npm start
 ```
 
-With `DATABASE_URL` unset, `web/src/lib/db.ts` serves the in-memory seeded store.
+Without `DATABASE_URL` the app runs an in-memory preview on real historical prices with sample calls.
+Use "Preview as a returning player" in the banner to see a settled result and the share card.
+Don't leave a public Vercel deployment without `DATABASE_URL`: preview data vanishes and differs between instances.
+
+To also run the Postgres tests, point `HOSTED_TEST_DATABASE_URL` at a throwaway database. **They truncate the game tables.**
+
+## 30-day review
+
+Events land in the `events` table. `picks_locked` and `handle_claimed` are written by the server;
+rows sent by browsers carry `"source": "client"` in `payload_json`.
+
+```sql
+SELECT event_name, COUNT(*), COUNT(DISTINCT player_id) FROM events
+WHERE created_at > NOW() - INTERVAL '30 days' GROUP BY 1 ORDER BY 2 DESC;
+
+SELECT payload_json->>'changed_defaults' AS changed, COUNT(*) FROM events
+WHERE event_name = 'picks_locked' AND payload_json->>'source' IS NULL GROUP BY 1;
+```
+
+## Known limits
+
+- A player is identified by a browser cookie. Claiming a handle saves it to that player, but there is no sign-in
+  to recover the account on another device or after clearing cookies. Emails aren't verified.
+- Rate limits are counted per server instance.
