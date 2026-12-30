@@ -9,4 +9,4 @@ description: Mission, priority order, and verification bars for stock-desk.
 
 **Priority order.** Data correctness → financial-calculation correctness → model validity → interpretability → core functionality → UX → performance → advanced features.
 
-**Verification bars.** Unit tests cover ratios, returns, features, forecasts, portfolio math, backtests, and missing-data paths. `make check` (pytest + pyright) must pass before claiming code is done. A visible UI change is done only after `dashboard-verifier` opens the live app and reports PASS — green tests alone are not enough. Success means the user can make informed financial decisions. 
+**Verification bars.** Unit tests cover ratios, returns, features, model training, forecasts, portfolio math, backtests, and missing-data paths. `make check` (pytest + pyright) must pass before claiming code is done. A visible UI change is done only after `dashboard-verifier` opens the live app and reports PASS — green tests alone are not enough. Success means the user can make informed financial decisions.
