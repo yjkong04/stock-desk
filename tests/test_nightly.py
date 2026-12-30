@@ -106,6 +106,33 @@ def test_unverified_source_blocks_proposal(env):
     assert c.execute("SELECT COUNT(*) FROM summaries").fetchone()[0] == 1
 
 
+def test_hold_with_unverified_url_is_flagged(env):
+    def hold_with_fake_url(*a):
+        return analyst.TickerAnalysis(
+            summary="Quiet.", action="hold", size_pct=0, thesis="No trade.",
+            evidence=[analyst.Evidence(url="https://example.com", claim="made up")],
+            risks=["r"], confidence="low", invalidation="If revenue falls 20%.")
+
+    assert env.run(MIDNIGHT_WED, analyze=hold_with_fake_url) == "ok"
+    c = env.conn()
+    assert c.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 0
+    assert "Analysis rejected" in c.execute("SELECT error FROM run_tickers").fetchone()[0]
+    assert c.execute("SELECT COUNT(*) FROM summaries").fetchone()[0] == 1
+
+
+def test_buy_with_ungrounded_number_is_rejected(env):
+    def fabricated_number(ticker, data, port, past, missing):
+        return analyst.TickerAnalysis(
+            summary="Secret 94.6% growth.", action="buy", size_pct=0.1, thesis="Because.",
+            evidence=[analyst.Evidence(url=URL, claim="up 94.6%")],
+            risks=["r"], confidence="medium", invalidation="If it drops.")
+
+    assert env.run(MIDNIGHT_WED, analyze=fabricated_number) == "ok"
+    c = env.conn()
+    assert c.execute("SELECT COUNT(*) FROM proposals").fetchone()[0] == 0
+    assert "number" in c.execute("SELECT error FROM run_tickers").fetchone()[0]
+
+
 def test_lock_blocks_overlapping_run(env):
     from desk import lock
     lock.acquire(env.lock, MIDNIGHT_WED)

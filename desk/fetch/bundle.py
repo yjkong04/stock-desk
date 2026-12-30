@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Callable
 
+from desk import valuation
+
 
 @dataclass
 class TickerData:
@@ -16,6 +18,17 @@ class TickerData:
 def _why(exc: Exception) -> str:
     # Type name only: request errors can carry URLs that contain API keys.
     return type(exc).__name__
+
+
+def _annotate_fundamental(fact: dict) -> dict:
+    """Label period type and keep as_of beside period_end so the prompt cannot blur mixed periods."""
+    out = dict(fact)
+    out.setdefault("as_of", fact.get("period_end"))
+    if fact.get("start"):
+        out.setdefault("period_type", "duration")
+    else:
+        out.setdefault("period_type", "instant")
+    return out
 
 
 def gather(ticker: str, *, day: date, filings_since: date, news_since: date, recent_closes: list[dict],
@@ -31,7 +44,18 @@ def gather(ticker: str, *, day: date, filings_since: date, news_since: date, rec
         except Exception as e:
             missing.append(f"SEC filings ({_why(e)})")
         try:
-            data["fundamentals"] = edgar.fundamentals(ticker)
+            # Prefer history()+age filter so abandoned XBRL tags (2015 equity, 2017 capex, …)
+            # never reach the LLM prompt. Fall back to fundamentals() for fakes that only
+            # implement the snapshot method (unit tests).
+            if hasattr(edgar, "history"):
+                fresh = valuation.latest_fresh(edgar.history(ticker), day)
+            else:
+                fresh = {k: v for k, v in edgar.fundamentals(ticker).items()
+                         if valuation.fact_is_fresh(v, day)}
+            data["fundamentals"] = {k: _annotate_fundamental(v) for k, v in fresh.items()}
+            if not data["fundamentals"]:
+                missing.append("fundamentals (all figures older than "
+                               f"{valuation.MAX_FACT_AGE_DAYS} days or unavailable)")
         except Exception as e:
             missing.append(f"fundamentals ({_why(e)})")
 

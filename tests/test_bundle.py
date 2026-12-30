@@ -9,7 +9,8 @@ class FakeEdgar:
                 [{"form": "4", "filed": "2026-11-21", "description": "", "url": "https://sec.example/4"}])
 
     def fundamentals(self, ticker):
-        return {"revenue": {"value": 1}}
+        return {"revenue": {"value": 1, "period_end": "2026-09-30", "form": "10-Q", "tag": "Revenues",
+                            "start": "2026-07-01"}}
 
 
 def test_gather_collects_data_and_urls():
@@ -18,8 +19,34 @@ def test_gather_collects_data_and_urls():
                        news=lambda t, s, u: [{"headline": "h", "url": "https://news.example/1"}])
     assert td.missing == []
     assert td.urls == {"https://sec.example/q", "https://sec.example/4", "https://news.example/1"}
-    assert td.data["fundamentals"] == {"revenue": {"value": 1}}
+    assert td.data["fundamentals"]["revenue"]["value"] == 1
+    assert td.data["fundamentals"]["revenue"]["as_of"] == "2026-09-30"
+    assert td.data["fundamentals"]["revenue"]["period_type"] == "duration"
     assert td.data["as_of"] == "2026-11-24"
+
+
+def test_gather_drops_stale_fundamentals_from_the_analyst_bundle():
+    class StaleAndFresh:
+        def filings(self, ticker, since):
+            return [], []
+
+        def history(self, ticker):
+            return {
+                "stockholders_equity": [
+                    {"value": 10, "period_end": "2015-06-30", "form": "10-Q", "tag": "StockholdersEquity",
+                     "start": None},
+                ],
+                "cash": [
+                    {"value": 50, "period_end": "2026-09-30", "form": "10-Q", "tag": "CashAndCashEquivalentsAtCarryingValue",
+                     "start": None},
+                ],
+            }
+
+    td = bundle.gather("UNH", day=date(2026, 12, 30), filings_since=date(2026, 12, 1), news_since=date(2026, 12, 29),
+                       recent_closes=[], edgar=StaleAndFresh(), news=lambda t, s, u: [])
+    assert "stockholders_equity" not in td.data["fundamentals"]
+    assert td.data["fundamentals"]["cash"]["value"] == 50
+    assert td.data["fundamentals"]["cash"]["period_type"] == "instant"
 
 
 def test_gather_records_missing_without_leaking_error_text():

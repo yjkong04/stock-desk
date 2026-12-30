@@ -181,20 +181,24 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
                         continue
                     db.save_summary(conn, run_id, t, day, a.model_dump_json())
                     note = None
-                    if a.action != "hold":
-                        bad = analyst.unverified_sources(a, td.urls)
-                        if bad:
-                            note = f"Proposal rejected: it cited {_plural(len(bad), 'source')} that weren't fetched."
+                    bad_urls = analyst.unverified_sources(a, td.urls)
+                    bad_nums = analyst.ungrounded_numbers(a, td.data)
+                    if bad_urls:
+                        note = (f"{'Proposal' if a.action != 'hold' else 'Analysis'} rejected: "
+                                f"it cited {_plural(len(bad_urls), 'source')} that weren't fetched.")
+                    elif bad_nums:
+                        note = (f"{'Proposal' if a.action != 'hold' else 'Analysis'} rejected: "
+                                f"it cited {_plural(len(bad_nums), 'number')} not found in the fetched data.")
+                    elif a.action != "hold":
+                        rr = apply_rules(a.action, t, a.size_pct, state)
+                        if rr.size_pct > 0:
+                            at = current_time()
+                            portfolio.create_proposal(conn, run_id=run_id, ticker=t, as_of_date=day, analysis=a,
+                                                      size_pct=rr.size_pct, rule_note=rr.note,
+                                                      incomplete_data=bool(td.missing), late=at >= next_open,
+                                                      now=at)
                         else:
-                            rr = apply_rules(a.action, t, a.size_pct, state)
-                            if rr.size_pct > 0:
-                                at = current_time()
-                                portfolio.create_proposal(conn, run_id=run_id, ticker=t, as_of_date=day, analysis=a,
-                                                          size_pct=rr.size_pct, rule_note=rr.note,
-                                                          incomplete_data=bool(td.missing), late=at >= next_open,
-                                                          now=at)
-                            else:
-                                note = f"Proposal dropped by the rules: {rr.note}"
+                            note = f"Proposal dropped by the rules: {rr.note}"
                     db.record_ticker(conn, run_id, t, "ok", note)
                     ok += 1
                 except Exception as e:
