@@ -162,6 +162,8 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | Turn the schedule off (macOS) | `launchctl bootout gui/$(id -u)/com.stockdesk.nightly && rm ~/Library/LaunchAgents/com.stockdesk.nightly.plist` |
 | Run tests | `uv run pytest -q` (offline; no API keys needed) |
 | Check types | `uv run pyright` |
+| Both at once | `make check` |
+| Check the latest commit | `make ci` runs the same checks on `HEAD` in a clean temporary worktree, without uncommitted files or `.env` |
 | Checks on GitHub | `.github/workflows/checks.yml` runs both on every pull request and every push to `main` |
 
 ## Agentic development workflow
@@ -188,6 +190,9 @@ Cursor reads copies in `.cursor/agents/`. After editing an agent, run
 `uv run python -m scripts.sync_cursor_agents` to refresh them. The shared skills live in
 `.agents/skills/`, and `.claude/skills/` links to them so Claude Code finds them too. When an agent
 in either tool finishes after changing code, `.claude/hooks/verify-on-stop.py` runs `make check`.
+`.claude/hooks/ci-before-push.py` stops a Claude Code agent from running `git push` until `make ci`
+has passed on the current commit. The Cursor desktop app runs that hook too when it imports Claude
+Code settings; Cursor cloud agents don't. Pushes you run yourself in a terminal aren't affected.
 
 ### Checking the dashboard in a browser
 
@@ -206,7 +211,7 @@ The human (or the orchestrating Claude Code session on their behalf) stays in ch
 integration: reviewing each agent's output, running the test suite, resolving conflicts, writing
 commits, and keeping `docs/architecture.md`, `docs/data_sources.md`, and
 `docs/modeling_methodology.md` in sync with what was actually built. Subagents don't push to
-`main` directly or commit on their own — see `CLAUDE.md` §15 for the full rules (branching,
+`main` directly or commit on their own — see `CLAUDE.md` for the rules (branching,
 Conventional Commits, when to ask before proceeding). `docs/PROJECT_STATUS.md` tracks what's
 done, in progress, and next. `docs/decisions/` records the reasoning behind decisions that would
 otherwise only live in a chat transcript.
