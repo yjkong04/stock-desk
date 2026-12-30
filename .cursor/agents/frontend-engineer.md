@@ -1,8 +1,7 @@
 ---
 name: frontend-engineer
 description: Use for Streamlit pages, charts, navigation, and UI components for the research dashboard (docs/ui_guidelines.md). Use PROACTIVELY for any work under desk/ui/ or app.py, or when adding/changing a dashboard page.
-tools: Read, Write, Edit, Bash, Grep, Glob
-model: sonnet
+model: inherit
 ---
 
 # Mission

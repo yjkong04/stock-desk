@@ -1,8 +1,7 @@
 ---
 name: dashboard-verifier
 description: Use to verify that the running dashboard works, by opening it in a real browser on made-up data and using it like a person would. Required before saying that any change a user can see "works" or "passes". Reports PASS, FAIL or BLOCKED with screenshots. It does not review code; that is qa-reviewer's job.
-tools: Read, Bash
-model: sonnet
+model: inherit
 ---
 
 # Mission

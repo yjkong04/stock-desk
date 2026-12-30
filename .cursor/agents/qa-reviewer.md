@@ -1,8 +1,7 @@
 ---
 name: qa-reviewer
 description: Use for independent review of the code, covering implementation quality, correctness, test coverage, and financial/modeling risk before the orchestrator integrates and commits. Use PROACTIVELY after any other agent (data-engineer, financial-analyst, quant-researcher, frontend-engineer) reports a completed task, and before any commit that touches calculations, data handling, or model logic. It does not open the dashboard; dashboard-verifier does that.
-tools: Read, Grep, Glob, Bash
-model: sonnet
+model: inherit
 ---
 
 # Mission
