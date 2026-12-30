@@ -32,15 +32,17 @@ API keys.
 
 - Python 3.12 or 3.13.
 - The [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) (`claude`), installed and logged in.
-  This project doesn't call the Anthropic API directly — `desk/analyst.py` shells out to
-  `claude -p` headlessly (no tools, JSON-only output) for both the per-ticker analysis and
-  the nightly digest. Without it, `nightly.py` will fail at the analysis step.
+  By default (`STOCK_DESK_CLAUDE_RUNNER=cli`) `desk/analyst.py` shells out to `claude -p`
+  headlessly (no tools, JSON-only output) for both the per-ticker analysis and the nightly digest.
+  Without it, local `nightly.py` will fail at the analysis step. Set `STOCK_DESK_CLAUDE_RUNNER=api`
+  and `ANTHROPIC_API_KEY` to use the Anthropic Messages API instead (hosted game / servers without
+  the CLI); see `.env.example`.
   - Install: `npm install -g @anthropic-ai/claude-code` (or see the docs above for other options).
   - Authenticate once with `claude login` (or set `ANTHROPIC_API_KEY` — either way the CLI needs to
     be usable non-interactively, which `claude login` leaves it in).
   - If the binary isn't named/located `claude` on your PATH, point `DESK_CLAUDE_BIN` at it.
-  - Model names (`sonnet`, `opus`) are set in `desk/config.py`; change them there if you want
-    different models or a cheaper ticker model.
+  - Model names (`sonnet`, `opus`) are set in `desk/config.py`; API model IDs for those aliases
+    are `STOCK_DESK_ANTHROPIC_MODEL` / `STOCK_DESK_ANTHROPIC_OPUS_MODEL`.
 
 ### Using Codex, Gemini, or another LLM instead
 
