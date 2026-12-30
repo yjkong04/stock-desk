@@ -69,13 +69,11 @@ ANTHROPIC_API_URL = os.environ.get(
 )
 ANTHROPIC_VERSION = os.environ.get("STOCK_DESK_ANTHROPIC_VERSION", "2023-06-01")
 # Explicit Messages API model IDs for CLI aliases like "sonnet" / "opus".
-ANTHROPIC_MODEL = os.environ.get(
-    "STOCK_DESK_ANTHROPIC_MODEL", "claude-sonnet-4-5-20250929"
-)
-ANTHROPIC_OPUS_MODEL = os.environ.get(
-    "STOCK_DESK_ANTHROPIC_OPUS_MODEL", "claude-opus-4-5-20251101"
-)
-ANTHROPIC_MAX_TOKENS = int(os.environ.get("STOCK_DESK_ANTHROPIC_MAX_TOKENS", "4096"))
+# Anthropic retires old IDs: https://platform.claude.com/docs/en/about-claude/model-deprecations
+ANTHROPIC_MODEL = os.environ.get("STOCK_DESK_ANTHROPIC_MODEL", "claude-sonnet-5-6")
+ANTHROPIC_OPUS_MODEL = os.environ.get("STOCK_DESK_ANTHROPIC_OPUS_MODEL", "claude-opus-5-6")
+# A ceiling, not a target. Current models always think, and thinking counts toward this limit.
+ANTHROPIC_MAX_TOKENS = int(os.environ.get("STOCK_DESK_ANTHROPIC_MAX_TOKENS", "16000"))
 
 FINNHUB_API_KEY = os.environ.get("FINNHUB_API_KEY", "")
 FRED_API_KEY = os.environ.get("FRED_API_KEY", "")

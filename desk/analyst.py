@@ -80,8 +80,11 @@ class NoEvidenceError(AnalysisError):
 
 Runner = Callable[[str, "dict | None"], str]
 
-# Forced structured-output tool name for the Messages API (not an agent tool the model can browse with).
-_API_OUTPUT_TOOL = "submit_analysis"
+# JSON Schema keywords that Messages API structured outputs accept. Others (minimum, maximum, ...)
+# cause an HTTP 400, so they move into the field's description and Pydantic enforces them afterwards.
+_API_SCHEMA_KEYWORDS = frozenset({"type", "enum", "const", "required", "title", "description"})
+_API_SCHEMA_FORMATS = frozenset({"date-time", "time", "date", "duration", "email", "hostname", "uri",
+                                 "ipv4", "ipv6", "uuid"})
 _TRANSIENT_HTTP = frozenset({429, 500, 502, 503, 504, 529})
 _NONRETRYABLE_HTTP = frozenset({400, 401, 403})
 
@@ -188,27 +191,75 @@ def _cli_success_envelope(*, structured: dict | None = None, result: str = "") -
     return json.dumps(obj)
 
 
+def _api_schema(schema: dict) -> dict:
+    """A copy of `schema` in the subset of JSON Schema that structured outputs accept."""
+    if "$ref" in schema:
+        return {"$ref": schema["$ref"]}
+    out: dict[str, Any] = {}
+    dropped: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key in _API_SCHEMA_KEYWORDS:
+            out[key] = value
+        elif key in ("properties", "$defs", "definitions"):
+            out[key] = {name: _api_schema(sub) for name, sub in value.items()}
+        elif key == "items" and isinstance(value, dict):
+            out[key] = _api_schema(value)
+        elif key in ("anyOf", "oneOf", "allOf"):
+            out["anyOf" if key == "oneOf" else key] = [_api_schema(sub) for sub in value]
+        elif (key == "format" and value in _API_SCHEMA_FORMATS) or (key == "minItems" and value in (0, 1)):
+            out[key] = value
+        elif key != "additionalProperties":
+            dropped[key] = value
+    if "enum" in out or "const" in out or "anyOf" in out:
+        out.pop("type", None)  # the listed values or variants already fix the type
+    kind = out.get("type")
+    if kind == "object" or (isinstance(kind, list) and "object" in kind) or "properties" in out:
+        out["additionalProperties"] = False
+    if dropped:
+        hint = "{" + ", ".join(f"{k}: {json.dumps(v)}" for k, v in dropped.items()) + "}"
+        out["description"] = f"{out['description']} {hint}" if out.get("description") else hint
+    return out
+
+
+def _check_stop_reason(body: dict, api_key: str) -> None:
+    """Only a finished answer is usable. Checked first, because an early stop can leave no content."""
+    reason = body.get("stop_reason")
+    if reason == "end_turn":
+        return
+    if reason == "schema_enforcement_failed":
+        raise TransientClaudeError("Anthropic API could not match the output schema")
+    if reason == "max_tokens":
+        raise ClaudeError("Anthropic API answer was cut off at the token limit (STOCK_DESK_ANTHROPIC_MAX_TOKENS)")
+    if reason == "refusal":
+        raise ClaudeError("Anthropic API refused the request")
+    shown = _scrub_secret(str(reason), api_key)[:60]
+    raise ClaudeError(f"Anthropic API answer did not finish (stop_reason: {shown})")
+
+
 def _parse_api_content(body: dict, *, structured: bool, api_key: str) -> str:
+    if not body:
+        raise ClaudeError("Anthropic API returned a response that isn't a JSON object")
+    _check_stop_reason(body, api_key)
     content = body.get("content")
     if not isinstance(content, list) or not content:
         raise ClaudeError("Anthropic API returned no content blocks")
 
-    if structured:
-        for block in content:
-            if isinstance(block, dict) and block.get("type") == "tool_use":
-                raw_input = block.get("input")
-                if isinstance(raw_input, dict):
-                    return _cli_success_envelope(structured=raw_input)
-                raise ClaudeError("Anthropic API tool_use block is missing a JSON object input")
-        raise ClaudeError("Anthropic API response is missing the expected tool_use block")
-
-    texts: list[str] = []
-    for block in content:
-        if isinstance(block, dict) and block.get("type") == "text":
-            texts.append(str(block.get("text", "")))
+    # Thinking blocks can come first, so pick blocks by type.
+    texts = [str(block.get("text", "")) for block in content
+             if isinstance(block, dict) and block.get("type") == "text"]
     if not texts:
         raise ClaudeError("Anthropic API response is missing a text block")
-    return _cli_success_envelope(result="".join(texts).strip())
+    if not structured:
+        return _cli_success_envelope(result="".join(texts).strip())
+
+    # The JSON is in the last text block; an earlier one can hold unfinished output.
+    try:
+        parsed = json.loads(texts[-1])
+    except json.JSONDecodeError:
+        raise ClaudeError("Anthropic API structured output isn't valid JSON") from None
+    if not isinstance(parsed, dict):
+        raise ClaudeError("Anthropic API structured output isn't a JSON object")
+    return _cli_success_envelope(structured=parsed)
 
 
 def run_claude_api(
@@ -222,8 +273,9 @@ def run_claude_api(
 ) -> str:
     """Call the Anthropic Messages API and return a CLI-compatible JSON envelope string.
 
-    When `schema` is set, the request forces a single structured tool (`submit_analysis`) whose
-    `input_schema` is that schema — no browsing or other agent tools. When `schema` is None
+    No tools are sent. When `schema` is set, structured outputs (`output_config.format`) hold the
+    answer to that schema; current models reject forced tool use. Constraints the API can't enforce,
+    such as numeric bounds, are left to the caller's Pydantic validation. When `schema` is None
     (digest), the model returns plain text. Never logs or re-raises the API key.
     """
     key = api_key if api_key is not None else config.ANTHROPIC_API_KEY
@@ -244,12 +296,7 @@ def run_claude_api(
         "messages": [{"role": "user", "content": prompt}],
     }
     if schema is not None:
-        payload["tools"] = [{
-            "name": _API_OUTPUT_TOOL,
-            "description": "Submit the analysis as structured JSON matching the schema.",
-            "input_schema": schema,
-        }]
-        payload["tool_choice"] = {"type": "tool", "name": _API_OUTPUT_TOOL}
+        payload["output_config"] = {"format": {"type": "json_schema", "schema": _api_schema(schema)}}
 
     try:
         resp = client.post(config.ANTHROPIC_API_URL, json=payload, headers=headers, timeout=wait_s)
