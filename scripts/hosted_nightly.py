@@ -14,8 +14,7 @@ import json
 import logging
 import os
 import sys
-import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol
@@ -433,22 +432,31 @@ def default_analyze(ticker: str) -> HostedCardAnalysis:
     """Live path: gather a thin evidence bundle and call analyze_hosted_card via API runner."""
     # Import lazily so dry-run / unit tests that inject analyze= never need Anthropic.
     from desk import analyst
-    from desk.fetch import bundle
+    from desk.fetch import bundle, news as news_mod
+    from desk.fetch.edgar import Edgar
 
     day = mc.last_completed_session(datetime.now(tz=timezone.utc))
+    try:
+        edgar = Edgar(config.SEC_USER_AGENT)
+    except Exception:
+        edgar = None
+
+    def news_fn(t: str, since: date, until: date) -> list[dict]:
+        return news_mod.company_news(t, since, until, config.FINNHUB_API_KEY)
+
     data = bundle.gather(
         ticker,
         day=day,
         filings_since=day,
         news_since=day,
         recent_closes=[],
+        edgar=edgar,
+        news=news_fn,
     )
-    payload = data.data if hasattr(data, "data") else dict(data)
-    urls = set(getattr(data, "urls", set()) or [])
     return hosted_analyst.analyze_hosted_card(
         ticker,
-        payload,
-        allowed_urls=urls,
+        data.data,
+        allowed_urls=set(data.urls),
         runner=analyst.default_runner(),
     )
 
@@ -545,9 +553,9 @@ def _companies_from_sqlite(db_path: Path) -> list[Company]:
 def _build_postgres_store(database_url: str) -> HostedStore:
     """Lazy Postgres adapter. Imported only when DATABASE_URL is set (not needed for dry-run)."""
     try:
-        import psycopg
-        from psycopg.rows import dict_row
-        from psycopg.types.json import Jsonb
+        import psycopg  # type: ignore[import-not-found]
+        from psycopg.rows import dict_row  # type: ignore[import-not-found]
+        from psycopg.types.json import Jsonb  # type: ignore[import-not-found]
     except ImportError as e:  # pragma: no cover
         raise SystemExit(
             "psycopg is required when DATABASE_URL is set. "
