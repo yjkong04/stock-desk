@@ -17,6 +17,10 @@ missing_tool() {
 }
 
 if ! command -v uv >/dev/null 2>&1; then
+    # Hooks started by a desktop app can miss the folders where uv is usually installed.
+    PATH="$PATH:${HOME:-}/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+fi
+if ! command -v uv >/dev/null 2>&1; then
     missing_tool "uv is required (https://docs.astral.sh/uv/). Install it, then rerun make check."
 fi
 

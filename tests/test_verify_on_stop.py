@@ -1,4 +1,4 @@
-"""The Claude Code Stop hook, run in a throwaway git repository with a fake `make`."""
+"""The Stop hook for Claude Code and Cursor, run in a throwaway git repository with a fake `make`."""
 import json
 import os
 import shutil
@@ -45,8 +45,9 @@ class Repo:
         self.git("add", "-A")
         self.git("commit", "-q", "-m", f"change {name}")
 
-    def hook(self, **payload) -> dict:
-        result = subprocess.run([sys.executable, str(self.root / ".claude" / "hooks" / HOOK.name)],
+    def hook(self, cursor: bool = False, **payload) -> dict:
+        command = [sys.executable, str(self.root / ".claude" / "hooks" / HOOK.name)]
+        result = subprocess.run(command + (["--cursor"] if cursor else []),
                                 input=json.dumps(payload), env=self.env, check=True,
                                 capture_output=True, text=True)
         assert result.stderr == ""
@@ -119,3 +120,38 @@ def test_commit_is_checked_when_nothing_was_remembered(repo):
     assert repo.runs() == 3
     repo.stop()
     assert repo.runs() == 3
+
+
+def cursor_stop(repo, **fields) -> dict:
+    payload = {"hook_event_name": "stop", "conversation_id": "c1", "cursor_version": "1.0",
+               "status": "completed", "loop_count": 0, **fields}
+    return repo.hook(cursor=True, **payload)
+
+
+def test_cursor_checks_a_commit_and_sends_the_agent_back_once(repo):
+    assert repo.hook(cursor=True, hook_event_name="beforeSubmitPrompt", prompt="hi") == {"continue": True}
+    assert cursor_stop(repo) == {}
+    assert repo.runs() == 0
+    repo.commit("app.py", "x = 2\n")
+    (repo.fake / "fail").touch()
+    assert cursor_stop(repo, status="aborted") == {}
+    assert repo.runs() == 0
+    assert "1 failed" in cursor_stop(repo)["followup_message"]
+    assert cursor_stop(repo, loop_count=1) == {}
+    assert repo.runs() == 1
+
+
+def test_claude_entry_stays_out_when_cursor_runs_it(repo):
+    (repo.root / "app.py").write_text("x = 2\n")
+    assert repo.hook(hook_event_name="stop", conversation_id="c1", cursor_version="1.0") == {}
+    assert repo.runs() == 0
+
+
+def test_both_hook_configs_point_at_this_script():
+    root = HOOK.parents[2]
+    claude = json.loads((root / ".claude" / "settings.json").read_text())["hooks"]
+    cursor = json.loads((root / ".cursor" / "hooks.json").read_text())["hooks"]
+    for event in ("UserPromptSubmit", "Stop"):
+        assert claude[event][0]["hooks"][0]["command"].endswith("/.claude/hooks/verify-on-stop.py")
+    for event in ("beforeSubmitPrompt", "stop"):
+        assert cursor[event][0]["command"] == ".claude/hooks/verify-on-stop.py --cursor"
