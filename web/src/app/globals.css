@@ -1,0 +1,76 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink: #0f1720;
+  --paper: #f7f4ef;
+  --rule: #d6d0c6;
+  --accent: #0b5fff;
+  --beat: #0f7a45;
+  --trail: #b42318;
+  --mute: #5c6570;
+  --glow: radial-gradient(1200px 600px at 10% -10%, #e7eefc 0%, transparent 55%),
+    radial-gradient(900px 500px at 90% 0%, #f3ebe1 0%, transparent 50%),
+    linear-gradient(180deg, #fbfaf7 0%, #f3efe8 100%);
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  color: var(--ink);
+  background: var(--glow);
+  font-family: "IBM Plex Sans", Helvetica Neue, Arial, sans-serif;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-rule {
+  0%,
+  100% {
+    transform: scaleX(0.35);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes tick {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-rise {
+  animation: rise-in 0.55s ease-out both;
+}
+
+.animate-rise-delay {
+  animation: rise-in 0.7s ease-out 0.12s both;
+}
+
+.animate-rule {
+  transform-origin: left center;
+  animation: pulse-rule 2.8s ease-in-out infinite;
+}
+
+.animate-tick {
+  animation: tick 1s steps(2, end) infinite;
+}
