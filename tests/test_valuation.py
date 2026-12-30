@@ -64,6 +64,35 @@ def test_cash_flow_ratios_need_matching_year_ends():
     assert "operating_cash_flow_margin" not in valuation.compute_ratios(year, year, market_cap=1000)
 
 
+def test_net_margin_left_out_when_period_ends_differ():
+    # Revenue and net income reported for different window ends -- dividing
+    # across them would be meaningless, so net_margin must be absent.
+    fundamentals = {
+        "revenue": _fact(100, period_end="2026-09-30"),
+        "net_income": _fact(10, period_end="2026-06-30"),
+    }
+    assert "net_margin" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=None)
+
+
+def test_net_margin_left_out_when_starts_differ():
+    # Same period_end, but one spans a quarter and the other spans the
+    # year-to-date (different start) -- still not divisible.
+    fundamentals = {
+        "revenue": {"value": 100, "period_end": "2026-09-30", "form": "10-Q", "tag": "x", "start": "2026-07-01"},
+        "net_income": {"value": 10, "period_end": "2026-09-30", "form": "10-Q", "tag": "x", "start": "2026-01-01"},
+    }
+    assert "net_margin" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=None)
+
+
+def test_net_margin_computed_when_periods_match():
+    fundamentals = {
+        "revenue": {"value": 100, "period_end": "2026-09-30", "form": "10-Q", "tag": "x", "start": "2026-07-01"},
+        "net_income": {"value": 10, "period_end": "2026-09-30", "form": "10-Q", "tag": "x", "start": "2026-07-01"},
+    }
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=None)
+    assert result["net_margin"]["value"] == 0.1
+
+
 def test_ratio_absent_when_required_fundamentals_key_missing():
     fundamentals = {"net_income": _fact(10)}  # no revenue at all
     result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)

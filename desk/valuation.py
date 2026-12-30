@@ -95,6 +95,11 @@ def _period_end(fundamentals: dict, key: str) -> str | None:
     return f.get("period_end") if isinstance(f, dict) else None
 
 
+def _start(fundamentals: dict, key: str) -> str | None:
+    f = fundamentals.get(key)
+    return f.get("start") if isinstance(f, dict) else None
+
+
 def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | None) -> dict[str, dict]:
     """`fundamentals` holds each metric's latest reported figure, often a single quarter.
     `trailing_year` (edgar.trailing_year) holds the last 12 months of revenue, profit and cash flow.
@@ -129,8 +134,15 @@ def compute_ratios(fundamentals: dict, trailing_year: dict, market_cap: float | 
         }
 
     # Net margin: net_income can legitimately be negative (a real loss), so
-    # only the denominator (revenue) is guarded against zero/missing.
-    if revenue is not None and revenue > 0 and net_income is not None:
+    # the denominator (revenue) is guarded against zero/missing. Both facts
+    # must also cover the same reporting window -- a 10-Q can report revenue
+    # for one span and net income for another (e.g. quarter vs. year-to-date),
+    # and dividing across mismatched periods produces a meaningless number.
+    # Only compute when revenue and net_income share the same start and
+    # period_end; never guess or fabricate an aligned value.
+    if (revenue is not None and revenue > 0 and net_income is not None
+            and _period_end(fundamentals, "revenue") == _period_end(fundamentals, "net_income")
+            and _start(fundamentals, "revenue") == _start(fundamentals, "net_income")):
         result["net_margin"] = {
             "value": round(net_income / revenue, 4),
             "label": "Net margin",
