@@ -33,8 +33,11 @@ CREATE TABLE IF NOT EXISTS slate_cards (
     evidence_json     JSONB NOT NULL DEFAULT '[]'::jsonb,
     invalidation      TEXT NOT NULL,
     confidence        TEXT NOT NULL CHECK (confidence IN ('low', 'medium', 'high')),
+    risks_json        JSONB NOT NULL DEFAULT '[]'::jsonb,
     PRIMARY KEY (slate_id, ticker)
 );
+
+ALTER TABLE slate_cards ADD COLUMN IF NOT EXISTS risks_json JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS players (
     id           UUID PRIMARY KEY,

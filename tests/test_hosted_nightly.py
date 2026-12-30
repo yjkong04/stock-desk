@@ -8,12 +8,12 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from desk import analyst, config, db, hosted_market, slate
+from desk import analyst, config, db, hosted_game, hosted_market, slate
 from desk import market_calendar as mc
 from desk.fetch import throttle
 from desk.fetch.bundle import TickerData
 from desk.hosted_analyst import Evidence, HostedCardAnalysis
-from desk.hosted_game import Pick
+from desk.hosted_game import Balances, Pick, StreakState
 from desk.hosted_store import SCHEMA_PATH, AnalyzedCard, MemoryStore, PostgresStore, PublishedSlate, season_week
 from desk.slate import Company
 from scripts import hosted_nightly as hn
@@ -35,7 +35,7 @@ def universe(as_of: date, n: int = 40) -> list[Company]:
 def call(text="Orders improved.") -> HostedCardAnalysis:
     return HostedCardAnalysis(call="beat", confidence="medium", thesis=text,
                               evidence=[Evidence(url="https://news.example/1", claim=text)],
-                              invalidation="Orders fall before the next open.", risks=[])
+                              invalidation="Orders fall before the next open.", risks=["Demand slows."])
 
 
 def deps(n: int = 40, analyze=lambda t: call(), **kw) -> hn.Deps:
@@ -184,6 +184,7 @@ def test_unsigned_seed_round_trips(world):
     if isinstance(store, PostgresStore):
         assert store.conn.execute("SELECT selection_seed FROM slates").fetchone()["selection_seed"] == \
             selected.selection_seed
+        assert store.conn.execute("SELECT risks_json FROM slate_cards").fetchone()["risks_json"] == ["Demand slows."]
     assert "selection_seed  NUMERIC(20, 0)" in SCHEMA_PATH.read_text()
 
 
@@ -293,3 +294,28 @@ def test_cli_live_requires_database(monkeypatch):
 def test_season_week():
     assert season_week(date(2025, 12, 23)) == "2025-W52"
     assert season_week(date(2027, 1, 1)) == "2026-W53"
+
+
+def test_web_parity_fixture_matches_python():
+    """web/tests/game.test.ts checks the same fixture, so a change here can't drift from the web math."""
+    fixture = json.loads((config.ROOT / "web" / "tests" / "fixtures" / "parity.json").read_text())
+    for day, week in fixture["weeks"].items():
+        assert season_week(date.fromisoformat(day)) == week
+    for c in fixture["cases"]:
+        day = date.fromisoformat(c["session_date"])
+        conn = db.connect(":memory:")
+        for t, r in {**c["returns"], config.BENCHMARK: c["sp500_return"]}.items():
+            seed_prices(conn, t, {day: (100.0, 100.0), mc.next_trading_day(day): (100.0 * (1 + r), 100.0)})
+        tickers = sorted(c["calls"])
+        last = c["streak"]["last_played_session"]
+        got = hosted_game.settle_day(
+            conn, session_date=day, balances=Balances(**c["balances"]), you_picks=[Pick(**p) for p in c["picks"]],
+            claude_picks=hosted_game.default_claude_picks(tickers, c["calls"]), slate_tickers=tickers,
+            streak=StreakState(c["streak"]["current"], c["streak"]["best"], date.fromisoformat(last) if last else None))
+        want = c["expected"]
+        for k, v in want["balances"].items():
+            assert getattr(got.balances, k) == pytest.approx(v)
+        assert got.remainder_pct == want["remainder_pct"]
+        assert (got.streak.current, got.streak.best) == (want["streak"]["current"], want["streak"]["best"])
+        assert [a.dollar_vs_sp500 for a in got.you_attributions] == pytest.approx(want["dollars"])
+        assert season_week(day) == c["season_week"]

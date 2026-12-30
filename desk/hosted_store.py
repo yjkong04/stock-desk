@@ -250,12 +250,12 @@ class PostgresStore:
             sid = int(row["id"])
             cur.executemany(
                 "INSERT INTO slate_cards (slate_id, ticker, issuer_id, sector, selection_bucket, selection_reason, "
-                "claude_call, thesis, evidence_json, invalidation, confidence) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "claude_call, thesis, evidence_json, invalidation, confidence, "
+                "risks_json) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 [(sid, a.card.ticker, a.card.issuer_id, a.card.sector, a.card.selection_bucket,
                   a.card.selection_reason, a.analysis.call, a.analysis.thesis,
                   Jsonb([e.model_dump() for e in a.analysis.evidence]), a.analysis.invalidation,
-                  a.analysis.confidence) for a in published.cards])
+                  a.analysis.confidence, Jsonb(a.analysis.risks)) for a in published.cards])
         return sid
 
     def universe(self) -> dict[str, Profile]:
