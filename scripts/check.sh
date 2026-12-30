@@ -6,15 +6,29 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
-if ! command -v uv >/dev/null 2>&1; then
-    echo "uv is required (https://docs.astral.sh/uv/). Install it, then rerun make check." >&2
+# Exit 127 means a required tool is missing. make reports every failed recipe as exit 2,
+# so also write the message to $CHECK_MISSING_TOOL_FILE when the caller (the Stop hook) sets it.
+missing_tool() {
+    echo "$1" >&2
+    if [ -n "${CHECK_MISSING_TOOL_FILE:-}" ]; then
+        echo "$1" >"$CHECK_MISSING_TOOL_FILE"
+    fi
     exit 127
+}
+
+if ! command -v uv >/dev/null 2>&1; then
+    missing_tool "uv is required (https://docs.astral.sh/uv/). Install it, then rerun make check."
 fi
 
-# Confirm pyright is available through the project env before spending time on tests.
-if ! uv run --no-sync pyright --version >/dev/null 2>&1; then
-    echo "pyright is required via uv (dependency-groups.dev). Install deps with: uv sync --locked" >&2
-    exit 127
+# Confirm both tools exist in the project env before spending time on tests.
+# If uv itself fails here (for example on a broken pyproject.toml), set -e stops with
+# uv's error, which is an ordinary check failure.
+missing=$(uv run --no-sync sh -c '
+    for tool in pytest pyright; do
+        command -v "$tool" >/dev/null 2>&1 || echo "$tool"
+    done')
+if [ -n "$missing" ]; then
+    missing_tool "Missing from the project env: $(echo $missing). Install deps with: uv sync --locked"
 fi
 
 pytest_log=$(mktemp)
