@@ -38,9 +38,10 @@ def load_candidates(path: Path = CANDIDATES_PATH) -> list[dict]:
 
 
 class FundamentalsSource(Protocol):
-    """The one part of Edgar this job uses, so tests can pass a fake."""
+    """The parts of Edgar this job uses, so tests can pass a fake."""
 
     def history(self, ticker: str) -> dict[str, list[dict]]: ...
+    def cik(self, ticker: str) -> int: ...
 
 
 @dataclass
@@ -157,6 +158,17 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                 deps.yfinance_limiter.wait()
                 overview = throttle.call_with_backoff(deps.company_overview, t)
                 market_cap = overview.get("market_cap")
+                # Hosted-game slate selection needs sector + issuer CIK without live lookups at
+                # selection time. Cache them beside the candidate row; missing values stay None.
+                try:
+                    issuer_id = str(deps.edgar.cik(t))
+                except Exception:
+                    issuer_id = None
+                db.upsert_universe_company_profile(
+                    conn, t, sector=overview.get("sector"), issuer_id=issuer_id,
+                    market_cap=float(market_cap) if market_cap is not None else None, now=now,
+                    name=overview.get("name"),
+                )
                 ratios = valuation.compute_ratios({key: periods[-1] for key, periods in history.items()},
                                                   trailing_year(history), market_cap, today=now.date())
                 # Growth rates must compare like periods: a quarter against the same quarter a year

@@ -139,6 +139,12 @@ class FakeEdgar:
         self.fundamentals_by_ticker = fundamentals_by_ticker
         self.missing = missing
 
+    def cik(self, ticker):
+        if ticker in self.missing:
+            from desk.fetch.edgar import EdgarError
+            raise EdgarError(f"{ticker} not found in the SEC ticker list.")
+        return abs(hash(ticker)) % 10_000_000
+
     def history(self, ticker):
         if ticker in self.missing:
             from desk.fetch.edgar import EdgarError
@@ -161,7 +167,7 @@ def test_fundamentals_refresh_populates_ratios_and_market_cap(tmp_path, monkeypa
 
     deps = universe_refresh.Deps(
         edgar=FakeEdgar({"AAA": _fundamentals_row(), "BBB": _fundamentals_row()}),
-        company_overview=lambda t: {"market_cap": 5_000_000.0},
+        company_overview=lambda t: {"market_cap": 5_000_000.0, "sector": "Technology", "name": t},
         edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
         yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
     )
@@ -172,6 +178,10 @@ def test_fundamentals_refresh_populates_ratios_and_market_cap(tmp_path, monkeypa
     wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
     assert wide["AAA"]["net_margin"] == 0.1  # net_income/revenue = 100/1000
     assert wide["AAA"]["market_cap"] == 5_000_000.0
+    profiles = {r["ticker"]: r for r in db.universe_company_profiles(conn)}
+    assert profiles["AAA"]["sector"] == "Technology"
+    assert profiles["AAA"]["issuer_id"]
+    assert profiles["AAA"]["market_cap"] == 5_000_000.0
 
 
 def test_fundamentals_refresh_notes_missing_market_cap_even_though_edgar_succeeded(tmp_path, monkeypatch):
@@ -259,6 +269,9 @@ class FakeHistoryEdgar:
 
     def __init__(self, history_by_ticker: dict):
         self.history_by_ticker = history_by_ticker
+
+    def cik(self, ticker):
+        return abs(hash(ticker)) % 10_000_000
 
     def history(self, ticker):
         return self.history_by_ticker.get(ticker, {})
