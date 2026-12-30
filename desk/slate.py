@@ -104,7 +104,7 @@ def cooldown_sessions(session_date: date, n: int = COOLDOWN_SESSIONS) -> list[da
 _UNKNOWN_SECTORS = frozenset({"unknown", "n/a", "na", "none"})
 
 
-def _normalize_sector(sector: str | None) -> str | None:
+def known_sector(sector: str | None) -> str | None:
     """Return a displayable sector, or None when missing / a known placeholder.
 
     Placeholders are matched case-insensitively (`Unknown`, `N/A`, `None`, …). Valid sectors keep
@@ -144,7 +144,7 @@ def eligible_companies(
     out: list[Company] = []
     for c in companies:
         ticker = c.ticker.strip().upper()
-        sector = _normalize_sector(c.sector)
+        sector = known_sector(c.sector)
         if sector is None:
             continue
         if not c.issuer_id or not str(c.issuer_id).strip():
@@ -200,6 +200,7 @@ def _sort_key(company: Company, bucket: Bucket, tie: float) -> tuple:
     if bucket == "anchor":
         return (-company.market_cap, tie, company.ticker)
     return (tie, company.ticker)
+
 
 def _can_add(
     company: Company,
@@ -259,17 +260,14 @@ def select_slate(
             sector_counts[key] = sector_counts.get(key, 0) + 1
             return True
         return False
+
     for bucket, target in BUCKET_TARGETS:
+        pool = _bucket_pool(eligible, bucket)
         for _ in range(target):
-            if len(chosen) >= SLATE_SIZE:
-                break
-            pool = _bucket_pool(eligible, bucket)
-            if try_take(pool, bucket):
-                continue
-            # Deterministic fallback: remaining eligible under hard constraints.
-            if not try_take(eligible, "fallback"):
+            if not try_take(pool, bucket):
                 break
 
+    # Fallback only after every target bucket, so it can't take a later bucket's name or sector room.
     while len(chosen) < SLATE_SIZE:
         if not try_take(eligible, "fallback"):
             break
@@ -309,7 +307,7 @@ def companies_from_db(
     catalyst_scores = catalyst_scores or {}
     out: list[Company] = []
     for row in db.universe_company_profiles(conn):
-        sector = _normalize_sector(row.get("sector"))
+        sector = known_sector(row.get("sector"))
         issuer_id = row.get("issuer_id")
         market_cap = row.get("market_cap")
         if sector is None or not issuer_id or market_cap is None:

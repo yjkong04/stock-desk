@@ -351,3 +351,24 @@ def test_bucket_mix_prefers_catalyst_screener_anchor():
     assert buckets.count("catalyst") == 2
     assert buckets.count("screener") == 2
     assert buckets.count("anchor") == 1
+
+
+def test_fallback_fills_only_after_every_target_bucket():
+    """With no catalysts, the screener and anchor slots are still filled before any fallback."""
+    session = SESSIONS[18]
+    companies = [
+        _company("SCR0", sector="Technology", has_screener=True, screener_score=90, price_as_of=session),
+        _company("SCR1", sector="Energy", has_screener=True, screener_score=80, price_as_of=session),
+        _company("BIG", sector="Technology", market_cap=1e12, price_as_of=session),
+        _company("MID", sector="Utilities", market_cap=5e9, price_as_of=session),
+        _company("SML", sector="Materials", market_cap=2e9, price_as_of=session),
+    ]
+    result = slate.select_slate(
+        companies, session_date=session, past_slates=[], last_completed_session=session,
+    )
+    assert result is not None
+    assert [(c.ticker, c.selection_bucket) for c in result.cards[:3]] == [
+        ("SCR0", "screener"), ("SCR1", "screener"), ("BIG", "anchor"),
+    ]
+    assert {c.ticker for c in result.cards[3:]} == {"MID", "SML"}
+    assert [c.selection_bucket for c in result.cards[3:]] == ["fallback", "fallback"]
