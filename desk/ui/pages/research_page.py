@@ -6,7 +6,7 @@ historical observation (never a prediction -- see CLAUDE.md section 10).
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 import streamlit as st
@@ -118,7 +118,7 @@ def extract_metrics(fundamentals: dict, year: dict, history: dict, market_cap: f
     return merged
 
 
-def _peer_metrics(conn, focus_ticker: str, focus_sector: str | None) -> dict[str, dict[str, float]]:
+def _peer_metrics(conn, focus_ticker: str, focus_sector: str | None, today: date) -> dict[str, dict[str, float]]:
     """Same-sector watchlist tickers' flat metric dicts, reusing this page's own
     cached fetch functions (decision 0005: watchlist-as-peer-group, no new fetch
     machinery, no extra rate-limit exposure beyond viewing the page already causes)."""
@@ -131,7 +131,7 @@ def _peer_metrics(conn, focus_ticker: str, focus_sector: str | None) -> dict[str
         peer_overview = _overview(peer)
         if peer_overview.get("sector") != focus_sector:
             continue
-        peer_history = _fundamentals_history(peer)
+        peer_history = valuation.recent(_fundamentals_history(peer), today)
         peer_fundamentals = {key: periods[-1] for key, periods in peer_history.items()}
         peer_rows = _price_history(peer)
         if not peer_rows:
@@ -142,7 +142,8 @@ def _peer_metrics(conn, focus_ticker: str, focus_sector: str | None) -> dict[str
         # quarterly_only(), not the raw history -- growth rates must never compare a quarter
         # against a mixed-in full-fiscal-year total (same bug class fixed for the Valuation
         # section's growth rates; see edgar.quarterly_only's docstring).
-        peer_result = extract_metrics(peer_fundamentals, trailing_year(peer_history), quarterly_only(peer_history),
+        peer_result = extract_metrics(peer_fundamentals, trailing_year(peer_history),
+                                      valuation.recent(quarterly_only(peer_history), today),
                                       peer_overview.get("market_cap"), peer_closes, bench_closes)
         if peer_result:
             peers[peer] = peer_result
@@ -153,12 +154,12 @@ _SCORE_CATEGORY_ORDER = ("growth", "profitability", "financial_health", "valuati
 
 
 def _score_section(conn, ticker: str, overview: dict, fundamentals: dict, year: dict, history: dict,
-                   closes: list[float], benchmark_closes: list[float] | None) -> None:
+                   closes: list[float], benchmark_closes: list[float] | None, today: date) -> None:
     with card(f"research-score-{ticker}"):
         show('<p class="sd-card-title">Investment score</p>')
         company_metrics = extract_metrics(fundamentals, year, history, overview.get("market_cap"),
                                           closes, benchmark_closes or [])
-        peer_metrics = _peer_metrics(conn, ticker, overview.get("sector"))
+        peer_metrics = _peer_metrics(conn, ticker, overview.get("sector"), today)
         result = scoring.compute_score(company_metrics, peer_metrics)
         composite = result["composite"]
         total = len(result["categories"])
@@ -333,23 +334,22 @@ def _fundamentals_history(ticker: str) -> dict:
         return {}
 
 
-def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
-    """Returns (fundamentals_latest_snapshot, single_cadence_history) -- the latest snapshot uses
-    whatever was most recently reported (same as before trend charts existed), but the trend
-    chart and the valuation section's growth rates use quarterly_only()'s single-cadence series,
-    never mixing quarterly and full-fiscal-year figures in one comparison."""
+def _fundamentals_section(ticker: str) -> None:
+    """What was reported, however old, each with its date. The latest snapshot uses whatever was most recently
+    reported, but the trend chart uses quarterly_only()'s single-cadence series, never mixing quarterly and
+    full-fiscal-year figures in one comparison."""
     with card(f"research-fundamentals-{ticker}"):
         show('<p class="sd-card-title">Fundamentals &middot; Reported (SEC filings)</p>')
         history = _fundamentals_history(ticker)
         if not history:
             show('<p class="sd-muted">Fundamentals unavailable.</p>')
-            return {}, {}
+            return
         fundamentals = {key: periods[-1] for key, periods in history.items()}
         rows = fundamentals_rows(fundamentals)
         single_cadence = quarterly_only(history)
         if not rows:
             show('<p class="sd-muted">No reported fundamentals found for this ticker.</p>')
-            return fundamentals, single_cadence
+            return
         show("".join(f'<div class="sd-row"><span>{label_with_help(label, key)}<small>{esc(asof)}</small></span>'
                      f'<b class="sd-end">{esc(v)}</b></div>' for key, label, v, asof in rows))
 
@@ -371,7 +371,6 @@ def _fundamentals_section(ticker: str) -> tuple[dict, dict]:
             if use_ttm:
                 periods = apply_ttm(periods)
             st.altair_chart(charts.fundamentals_trend_chart(pd.DataFrame(periods)), width="stretch")
-    return fundamentals, single_cadence
 
 
 _PERCENT_RATIOS = {"net_margin", "operating_cash_flow_margin", "liabilities_to_assets",
@@ -401,13 +400,19 @@ def format_score_metric_value(key: str, value: float) -> str:
     return f"{value:.2f}x" if key in _SCORE_RATIO_MULTIPLES else fmt_pct(value, change=key not in _LEVELS)
 
 
-def _valuation_section(ticker: str, fundamentals: dict, year: dict, history: dict, market_cap: float | None) -> None:
+def _valuation_section(ticker: str, fundamentals: dict, year: dict, history: dict, market_cap: float | None,
+                       outdated: dict[str, str]) -> None:
+    """`outdated` holds the metrics too old to calculate with, and the date of each one's newest filing."""
     with card(f"research-valuation-{ticker}"):
         show('<p class="sd-card-title">Valuation &amp; financial health</p>')
         show('<p class="sd-muted">Calculated from reported fundamentals above -- '
              "not an opinion on whether the stock is cheap or expensive. Price multiples and the cash flow "
              "margin use the last 12 months.</p>")
-        if fundamentals and not {"revenue", "net_income"} <= year.keys():
+        if outdated:
+            names = ", ".join(f"{TREND_LABELS[key]} ({end})" for key, end in outdated.items())
+            show(f'<p class="sd-muted">Left out of these ratios and the score, because the newest filed figure is more '
+                 f"than {valuation.MAX_FACT_AGE_DAYS} days old: {esc(names)}.</p>")
+        if fundamentals and not {"revenue", "net_income"} <= year.keys() | outdated.keys():
             show('<p class="sd-muted">The filings don\'t cover a full year of revenue and profit, so some ratios '
                  "are left out.</p>")
         ratios = {**valuation.compute_growth_rates(history), **valuation.compute_ratios(fundamentals, year, market_cap)}
@@ -487,13 +492,16 @@ def render(conn, now: datetime) -> None:
     # as the headline "so what" answer -- the sections below repeat these same cached
     # calls to build their own views, which costs nothing extra since they're cached.
     score_overview = _overview(ticker)
-    score_raw_history = _fundamentals_history(ticker)
+    all_history = _fundamentals_history(ticker)
+    # Old filings are still shown under Fundamentals, but never set against today's price.
+    score_raw_history = valuation.recent(all_history, now.date())
+    outdated = {key: periods[-1]["period_end"] for key, periods in all_history.items() if key not in score_raw_history}
     score_fundamentals = {key: periods[-1] for key, periods in score_raw_history.items()}
     # quarterly_only(), not the raw history -- compute_growth_rates must never compare a
     # quarter against a mixed-in full-fiscal-year total. `score_fundamentals` above still
-    # uses the raw (unfiltered) history, matching _fundamentals_section's latest-snapshot
-    # semantics -- only the growth-rate input needs a single, consistent cadence.
-    score_history = quarterly_only(score_raw_history)
+    # keeps every cadence, like _fundamentals_section's latest snapshot -- only the growth-rate
+    # input needs a single, consistent one.
+    score_history = valuation.recent(quarterly_only(score_raw_history), now.date())
     score_rows = _price_history(ticker)
     score_closes = [r["close"] for r in score_rows]
     score_bench_rows = (_price_history(config.BENCHMARK) if ticker != config.BENCHMARK else score_rows)
@@ -507,12 +515,13 @@ def render(conn, now: datetime) -> None:
         overview = _overview_section(ticker)
     with side:
         _score_section(conn, ticker, score_overview, score_fundamentals, trailing_year(score_raw_history),
-                       score_history, score_closes, score_bench_closes)
+                       score_history, score_closes, score_bench_closes, now.date())
 
     bottom = st.columns(2)
     with bottom[0]:
-        fundamentals, history = _fundamentals_section(ticker)
+        _fundamentals_section(ticker)
     with bottom[1]:
-        _valuation_section(ticker, fundamentals, trailing_year(score_raw_history), history, overview.get("market_cap"))
+        _valuation_section(ticker, score_fundamentals, trailing_year(score_raw_history), score_history,
+                           overview.get("market_cap"), outdated)
 
     _notes_section(conn, ticker)
