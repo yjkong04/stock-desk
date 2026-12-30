@@ -171,6 +171,9 @@ the first full run.
   `BF-B`) for universe refresh and EDGAR CIK lookup. A candidate saved under the dotted spelling moves to the
   dashed one, with its cached metrics, on the next refresh. `AES` and `TECH` are missing from the SEC's
   `company_tickers.json` despite live filings; `edgar.TICKER_CIK_OVERRIDES` maps them from submissions.
+- **Cached company profiles** (`sector`, `issuer_id`, `market_cap` on `universe_candidates`) feed the hosted
+  game's slate. When a refresh can't get one of them, the cached value stays, `profile_updated_at` keeps its
+  earlier time, and the ticker's run note names what was kept. A market cap that isn't a finite number above zero counts as missing, cached or fresh. Ratios still use only the fresh market cap.
 - **Successor registrants** (e.g. XOM CIK `2115436`) fall back to a known predecessor (`PREDECESSOR_CIKS`)
   when the successor cannot support a trailing twelve-month total.
 - **Nightly analyst bundle** applies the same 240-day filter and labels each fundamental with `period_type`

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import numbers
 import re
 import sqlite3
 from datetime import date, datetime
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS research_notes (
   ticker TEXT PRIMARY KEY, notes TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS universe_candidates (
-  ticker TEXT PRIMARY KEY, name TEXT NOT NULL, added_at TEXT NOT NULL);
+  ticker TEXT PRIMARY KEY, name TEXT NOT NULL, added_at TEXT NOT NULL,
+  sector TEXT, issuer_id TEXT, market_cap REAL, profile_updated_at TEXT);
 CREATE TABLE IF NOT EXISTS universe_metrics (
   ticker TEXT NOT NULL, metric_key TEXT NOT NULL, value REAL NOT NULL,
   category TEXT NOT NULL, as_of TEXT, source TEXT NOT NULL, retrieved_at TEXT NOT NULL,
@@ -105,7 +107,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "adj_close" not in cols:
         conn.execute("ALTER TABLE prices ADD COLUMN adj_close REAL")
         conn.commit()
-
+    ucols = {row["name"] for row in conn.execute("PRAGMA table_info(universe_candidates)")}
+    for name, decl in (
+        ("sector", "TEXT"),
+        ("issuer_id", "TEXT"),
+        ("market_cap", "REAL"),
+        ("profile_updated_at", "TEXT"),
+    ):
+        if name not in ucols:
+            conn.execute(f"ALTER TABLE universe_candidates ADD COLUMN {name} {decl}")
+    conn.commit()
 
 # --- settings -------------------------------------------------------------
 # With a string default the result is never None; the overloads let the type checker know that.
@@ -410,24 +421,103 @@ def upsert_universe_candidates(conn, rows: list[dict], now: datetime) -> None:
     conn.commit()
 
 
+def valid_market_cap(value) -> float | None:
+    """The market cap as a float, or None unless it is a finite number above zero."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return None
+    cap = float(value)
+    return cap if math.isfinite(cap) and cap > 0 else None
+
+
+def upsert_universe_company_profile(
+    conn,
+    ticker: str,
+    *,
+    sector: str | None,
+    issuer_id: str | None,
+    market_cap: float | None,
+    now: datetime,
+    name: str | None = None,
+) -> list[str]:
+    """Cache sector / issuer CIK / market cap for slate selection. Never invents missing values.
+
+    Callers (universe refresh, hosted-game prep) supply overview + EDGAR CIK; unit tests seed
+    these fields directly so selection never needs a live network call.
+
+    A None leaves the cached value in place, so one failed fetch doesn't empty the cache. Returns the
+    fields kept that way. While any is kept, `profile_updated_at` stays at its earlier time.
+    An invalid market cap counts as None, whether it is new or cached.
+    """
+    market_cap = valid_market_cap(market_cap)
+    t = dashed_share_class(normalize_ticker(ticker))
+    row = conn.execute("SELECT sector, issuer_id, market_cap, profile_updated_at "
+                       "FROM universe_candidates WHERE ticker=?", (t,)).fetchone()
+    kept: list[str] = []
+    if row is None:
+        if not name:
+            raise ValueError(f"{t} is not in the universe candidates table.")
+        conn.execute(
+            "INSERT INTO universe_candidates (ticker, name, added_at, sector, issuer_id, market_cap, "
+            "profile_updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (t, name, clock.iso(now), sector, issuer_id, market_cap, clock.iso(now)),
+        )
+    else:
+        new = {"sector": sector, "issuer_id": issuer_id, "market_cap": market_cap}
+        cached = {"sector": row["sector"], "issuer_id": row["issuer_id"],
+                  "market_cap": valid_market_cap(row["market_cap"])}
+        kept = [k for k, v in new.items() if v is None and cached[k] is not None]
+        merged = {k: cached[k] if v is None else v for k, v in new.items()}
+        stamp = row["profile_updated_at"] if kept else clock.iso(now)
+        conn.execute(
+            "UPDATE universe_candidates SET sector=?, issuer_id=?, market_cap=?, profile_updated_at=? "
+            "WHERE ticker=?",
+            (merged["sector"], merged["issuer_id"], merged["market_cap"], stamp, t),
+        )
+        if name:
+            conn.execute("UPDATE universe_candidates SET name=? WHERE ticker=?", (name, t))
+    conn.commit()
+    return kept
+
+
+def universe_company_profiles(conn) -> list[dict]:
+    """Cached profile fields used by the hosted-game slate selector."""
+    rows = conn.execute(
+        "SELECT ticker, name, sector, issuer_id, market_cap, profile_updated_at "
+        "FROM universe_candidates ORDER BY ticker"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def merge_dotted_universe_candidates(conn) -> None:
     """Move candidates saved as BRK.B, and their cached metrics, to BRK-B. The earlier `added_at` and any
     metric already under the dashed name win. Prices and past run records keep their names: an older
     watchlist entry may still use the dotted prices."""
-    for r in conn.execute("SELECT ticker, name, added_at FROM universe_candidates").fetchall():
+    for r in conn.execute(
+        "SELECT ticker, name, added_at, sector, issuer_id, market_cap, profile_updated_at "
+        "FROM universe_candidates"
+    ).fetchall():
         old, new = r["ticker"], dashed_share_class(r["ticker"])
         if old == new:
             continue
         conn.execute(
-            "INSERT INTO universe_candidates (ticker, name, added_at) VALUES (?, ?, ?) "
+            "INSERT INTO universe_candidates (ticker, name, added_at, sector, issuer_id, market_cap, "
+            "profile_updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(ticker) DO UPDATE SET added_at=MIN(added_at, excluded.added_at)",
-            (new, r["name"], r["added_at"]),
+            (new, r["name"], r["added_at"], r["sector"], r["issuer_id"], r["market_cap"],
+             r["profile_updated_at"]),
+        )
+        # Prefer any profile already stored under the dashed ticker; fill gaps from the dotted row.
+        conn.execute(
+            "UPDATE universe_candidates SET "
+            "sector=COALESCE(sector, ?), issuer_id=COALESCE(issuer_id, ?), "
+            "market_cap=COALESCE(market_cap, ?), "
+            "profile_updated_at=COALESCE(profile_updated_at, ?) WHERE ticker=?",
+            (r["sector"], r["issuer_id"], r["market_cap"], r["profile_updated_at"], new),
         )
         conn.execute("UPDATE OR IGNORE universe_metrics SET ticker=? WHERE ticker=?", (new, old))
         conn.execute("DELETE FROM universe_metrics WHERE ticker=?", (old,))
         conn.execute("DELETE FROM universe_candidates WHERE ticker=?", (old,))
     conn.commit()
-
 
 def universe_candidate_tickers(conn) -> list[str]:
     return [r["ticker"] for r in conn.execute("SELECT ticker FROM universe_candidates ORDER BY ticker")]

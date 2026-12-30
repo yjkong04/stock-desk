@@ -101,7 +101,10 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
 
 ## In progress
 
-- Nothing currently in progress.
+- [ ] **Hosted game Phase 2** (draft PR): pure engines in `desk/hosted_game.py` (Option A
+  settlement, $10,000 start) and `desk/slate.py` (daily 5-stock selector with cooldown /
+  dual-class / sector hard constraints). Spec: `docs/development/hosted-game-phase2.md`.
+  Local Streamlit portfolio and points game unchanged. Awaiting review + verifier.
 
 ## Phase 3 quantitative modeling — v1 pipeline built and evaluated; no model yet usable
 
