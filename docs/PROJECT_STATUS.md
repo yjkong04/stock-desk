@@ -73,8 +73,9 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
   spec's original 15-20 minute estimate). Run for real against the live `data/desk.db`
   (2026-12-05): 499/503 candidates got price signals (`BF.B`/`BRK.B` failed on a yfinance
   ticker-format mismatch, `AES`/`TECH` too new for enough history), 501/503 got fundamentals
-  (same two format-mismatch failures), 484 have full ratio coverage. Honest, expected gaps, not
-  bugs.
+  (same two format-mismatch failures), 484 have full ratio coverage. Follow-up: dotted share-class
+  tickers are dashed for Yahoo/SEC lookups, and `AES`/`TECH` use CIK overrides when missing from
+  `company_tickers.json`.
 - [x] **Stock Discovery / Screening page** (Phase 4, Sub-project B): new "Screening" tab filters
   the cached candidate universe (`db.universe_metrics_wide()`) by one `st.slider` per metric with
   broad real coverage, defaulting to the full observed range so an untouched filter never
