@@ -7,6 +7,8 @@ import { formatDate, formatDollars, formatPct, formatSignedDollars } from "@/lib
 import type { PracticeResult, PracticeRound } from "@/lib/practice";
 
 type Card = PracticeRound["cards"][number];
+// Bounds every practice request, including the wait for an answer in flight at the deadline.
+const REQUEST_TIMEOUT_MS = 5000;
 
 function Chart({ card }: { card: Card }) {
   const all = [...card.stock, ...card.sp500];
@@ -66,7 +68,7 @@ export function PracticeClient() {
     setBusy(true);
     setError("");
     try {
-      const r = await api<PracticeRound>("/api/practice");
+      const r = await api<PracticeRound>("/api/practice", undefined, REQUEST_TIMEOUT_MS);
       latest.current = [];
       finished.current = false;
       deadline.current = Date.now() + r.seconds * 1000;
@@ -90,11 +92,11 @@ export function PracticeClient() {
     setBusy(true);
     setError("");
     try {
-      const { result } = await api<{ result: PracticeResult }>("/api/practice", { card_id: round.cards[index].id, choice });
+      const { result } = await api<{ result: PracticeResult }>("/api/practice", { card_id: round.cards[index].id, choice }, REQUEST_TIMEOUT_MS);
       latest.current = [...latest.current, result];
       setResults(latest.current);
     } catch (e) {
-      setError((e as Error).message);
+      setError(`${(e as Error).message} That answer wasn't counted.`);
     } finally {
       inFlight.current = false;
       setBusy(false);
