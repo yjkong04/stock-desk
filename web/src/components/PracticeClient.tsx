@@ -41,6 +41,7 @@ export function PracticeClient() {
   const deadline = useRef(0);
   const finished = useRef(false);
   const latest = useRef<PracticeResult[]>([]);
+  const inFlight = useRef(false);
 
   const finish = useCallback((timedOut: boolean) => {
     if (finished.current) return;
@@ -55,7 +56,8 @@ export function PracticeClient() {
     const id = setInterval(() => {
       const s = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
       setLeft(s);
-      if (s === 0) finish(true);
+      // An answer given in time still counts; pick() ends the round once it lands.
+      if (s === 0 && !inFlight.current) finish(true);
     }, 250);
     return () => clearInterval(id);
   }, [phase, finish]);
@@ -82,18 +84,21 @@ export function PracticeClient() {
   }
 
   async function pick(choice: "beat" | "trail") {
-    if (!round || busy) return;
+    if (!round || inFlight.current || finished.current) return;
+    if (Date.now() >= deadline.current) return finish(true);
+    inFlight.current = true;
     setBusy(true);
     setError("");
     try {
       const { result } = await api<{ result: PracticeResult }>("/api/practice", { card_id: round.cards[index].id, choice });
-      if (finished.current) return;
       latest.current = [...latest.current, result];
       setResults(latest.current);
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      inFlight.current = false;
       setBusy(false);
+      if (Date.now() >= deadline.current) finish(true);
     }
   }
 
