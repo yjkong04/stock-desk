@@ -1,6 +1,8 @@
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import pytest
+
 import universe_refresh
 from desk import clock, db
 
@@ -411,3 +413,60 @@ def test_fundamentals_refresh_without_sec_access_fails_once_with_the_reason(tmp_
     assert status == "failed"
     run = db.connect(db_path).execute("SELECT status, notes FROM universe_runs").fetchone()
     assert run["status"] == "failed" and "SEC_USER_AGENT" in run["notes"]
+
+
+def test_load_candidates_dashes_share_class_tickers(tmp_path):
+    path = tmp_path / "candidates.csv"
+    path.write_text("ticker,name\nBRK.B,Berkshire\nBF.B,Brown Forman\nAAPL,Apple\n")
+    rows = universe_refresh.load_candidates(path)
+    assert {r["ticker"] for r in rows} == {"BRK-B", "BF-B", "AAPL"}
+
+
+def test_fundamentals_refresh_omits_ratio_when_inputs_have_mixed_stale_dates(tmp_path, monkeypatch):
+    # Even if recent() somehow left both metrics, compute_ratios(today=...) must refuse mixed
+    # stale cash with fresh debt rather than stamp cash_to_debt with the debt date alone.
+    row = _refresh_one(tmp_path, monkeypatch, {
+        "cash": [{"value": 50.0, "period_end": "2019-09-30", "form": "10-Q"}],
+        "long_term_debt": [{"value": 25.0, "period_end": "2026-09-30", "form": "10-Q"}],
+    })
+    assert "cash_to_debt" not in row
+
+
+@pytest.mark.parametrize("kind", ["price", "fundamentals"])
+def test_refresh_merges_a_candidate_saved_under_a_dotted_ticker(tmp_path, monkeypatch, kind):
+    csv_path = tmp_path / "candidates.csv"
+    csv_path.write_text("ticker,name\nBRK.B,Berkshire\n")
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    monkeypatch.setattr(universe_refresh.config, "PRICE_HISTORY_DAYS", 90)
+    db_path = tmp_path / "desk.db"
+    conn = db.connect(db_path)
+    earlier = datetime(2026, 11, 1, tzinfo=UTC)
+    db.upsert_universe_candidates(conn, [{"ticker": "BRK.B", "name": "Old name"}], earlier)
+    db.upsert_universe_metrics(conn, [
+        {"ticker": "BRK.B", "metric_key": "kept_metric", "value": 2.0, "category": "test",
+         "as_of": None, "source": "test", "retrieved_at": clock.iso(earlier)}])
+    db.upsert_prices(conn, [{"ticker": "BRK.B", "date": "2026-11-02", "open": 1.0, "close": 1.0, "source": "test"}])
+    deps = universe_refresh.Deps(
+        fetch_prices=fake_fetch_prices, edgar=FakeEdgar({"BRK-B": _fundamentals_row()}),
+        company_overview=lambda t: {"market_cap": 8000.0},
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None))
+    run = universe_refresh.run_price if kind == "price" else universe_refresh.run_fundamentals
+    assert run(now=NOW, db_path=db_path, lock_path=tmp_path / "x.lock", deps=deps) == "ok"
+
+    row, = conn.execute("SELECT * FROM universe_candidates").fetchall()
+    assert (row["ticker"], row["name"], row["added_at"]) == ("BRK-B", "Berkshire", clock.iso(earlier))
+    assert {r[0] for r in conn.execute("SELECT ticker FROM universe_metrics")} == {"BRK-B"}
+    assert db.universe_metrics_wide(conn)[0]["kept_metric"] == 2.0
+    assert db.get_price(conn, "BRK.B", date(2026, 11, 2), "close") == 1.0
+
+
+def test_merging_dotted_candidates_keeps_the_dashed_metric(tmp_path):
+    conn = db.connect(tmp_path / "desk.db")
+    db.upsert_universe_candidates(conn, [{"ticker": t, "name": "Brown Forman"} for t in ("BF.B", "BF-B")], NOW)
+    db.upsert_universe_metrics(conn, [
+        {"ticker": t, "metric_key": "net_margin", "value": v, "category": "profitability",
+         "as_of": None, "source": "edgar", "retrieved_at": clock.iso(NOW)} for t, v in (("BF.B", 0.1), ("BF-B", 0.2))])
+    db.merge_dotted_universe_candidates(conn)
+    assert db.universe_metrics_wide(conn) == [{"ticker": "BF-B", "name": "Brown Forman", "net_margin": 0.2}]
+    assert conn.execute("SELECT COUNT(*) FROM universe_metrics").fetchone()[0] == 1

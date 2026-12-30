@@ -82,28 +82,36 @@ MUTANTS: tuple[Mutant, ...] = (
     Mutant(
         id="price_to_sales_allow_zero_revenue",
         description="Price/Sales allows a zero trailing-year revenue denominator",
-        old="if market_cap is not None and market_cap > 0 and revenue_year is not None and revenue_year > 0:",
-        new="if market_cap is not None and market_cap > 0 and revenue_year is not None and revenue_year >= 0:",
+        old="if (market_cap is not None and market_cap > 0 and revenue_year is not None and revenue_year > 0\n"
+            "            and _inputs_fresh(today, trailing_year.get(\"revenue\"))):",
+        new="if (market_cap is not None and market_cap > 0 and revenue_year is not None and revenue_year >= 0\n"
+            "            and _inputs_fresh(today, trailing_year.get(\"revenue\"))):",
     ),
     Mutant(
         id="net_margin_drop_period_end_align",
         description="Net margin ignores mismatched period_end between revenue and net income",
         old="and _period_end(fundamentals, \"revenue\") == _period_end(fundamentals, \"net_income\")\n"
-            "            and _start(fundamentals, \"revenue\") == _start(fundamentals, \"net_income\")):",
-        new="and _start(fundamentals, \"revenue\") == _start(fundamentals, \"net_income\")):",
+            "            and _start(fundamentals, \"revenue\") == _start(fundamentals, \"net_income\")\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"revenue\"), fundamentals.get(\"net_income\"))):",
+        new="and _start(fundamentals, \"revenue\") == _start(fundamentals, \"net_income\")\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"revenue\"), fundamentals.get(\"net_income\"))):",
     ),
     Mutant(
         id="net_margin_drop_start_align",
         description="Net margin ignores mismatched start between revenue and net income",
         old="and _period_end(fundamentals, \"revenue\") == _period_end(fundamentals, \"net_income\")\n"
-            "            and _start(fundamentals, \"revenue\") == _start(fundamentals, \"net_income\")):",
-        new="and _period_end(fundamentals, \"revenue\") == _period_end(fundamentals, \"net_income\")):",
+            "            and _start(fundamentals, \"revenue\") == _start(fundamentals, \"net_income\")\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"revenue\"), fundamentals.get(\"net_income\"))):",
+        new="and _period_end(fundamentals, \"revenue\") == _period_end(fundamentals, \"net_income\")\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"revenue\"), fundamentals.get(\"net_income\"))):",
     ),
     Mutant(
         id="cash_to_debt_allow_zero_debt",
         description="Cash-to-debt allows a zero long-term-debt denominator",
-        old="if cash is not None and long_term_debt is not None and long_term_debt > 0:",
-        new="if cash is not None and long_term_debt is not None and long_term_debt >= 0:",
+        old="if (cash is not None and long_term_debt is not None and long_term_debt > 0\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"cash\"), fundamentals.get(\"long_term_debt\"))):",
+        new="if (cash is not None and long_term_debt is not None and long_term_debt >= 0\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"cash\"), fundamentals.get(\"long_term_debt\"))):",
     ),
     Mutant(
         id="cash_to_debt_inverted",
@@ -120,26 +128,34 @@ MUTANTS: tuple[Mutant, ...] = (
     Mutant(
         id="liabilities_to_assets_allow_zero_assets",
         description="Liabilities/assets allows a zero total-assets denominator",
-        old="if total_liabilities is not None and total_assets is not None and total_assets > 0:",
-        new="if total_liabilities is not None and total_assets is not None and total_assets >= 0:",
+        old="if (total_liabilities is not None and total_assets is not None and total_assets > 0\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"total_liabilities\"), fundamentals.get(\"total_assets\"))):",
+        new="if (total_liabilities is not None and total_assets is not None and total_assets >= 0\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"total_liabilities\"), fundamentals.get(\"total_assets\"))):",
     ),
     Mutant(
         id="price_to_earnings_allow_non_positive",
         description="P/E is computed for zero/negative trailing net income",
-        old="if market_cap is not None and market_cap > 0 and net_income_year is not None and net_income_year > 0:",
-        new="if market_cap is not None and market_cap > 0 and net_income_year is not None and net_income_year != 0:",
+        old="if (market_cap is not None and market_cap > 0 and net_income_year is not None and net_income_year > 0\n"
+            "            and _inputs_fresh(today, trailing_year.get(\"net_income\"))):",
+        new="if (market_cap is not None and market_cap > 0 and net_income_year is not None and net_income_year != 0\n"
+            "            and _inputs_fresh(today, trailing_year.get(\"net_income\"))):",
     ),
     Mutant(
         id="price_to_book_allow_zero_equity",
         description="P/B allows a zero stockholders-equity denominator",
-        old="if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity > 0:",
-        new="if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity >= 0:",
+        old="if (market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity > 0\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"stockholders_equity\"))):",
+        new="if (market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity >= 0\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"stockholders_equity\"))):",
     ),
     Mutant(
         id="price_to_book_allow_negative_equity",
         description="P/B allows a negative stockholders-equity denominator (!= 0 instead of > 0)",
-        old="if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity > 0:",
-        new="if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity != 0:",
+        old="if (market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity > 0\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"stockholders_equity\"))):",
+        new="if (market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity != 0\n"
+            "            and _inputs_fresh(today, fundamentals.get(\"stockholders_equity\"))):",
     ),
     Mutant(
         id="free_cash_flow_add_capex",
@@ -157,15 +173,20 @@ MUTANTS: tuple[Mutant, ...] = (
         id="ocf_margin_drop_period_align",
         description="Operating cash flow margin ignores mismatched trailing-year period ends",
         old="if (revenue_year is not None and revenue_year > 0 and cash_flow_year is not None\n"
-            "            and _period_end(trailing_year, \"operating_cash_flow\") == _period_end(trailing_year, \"revenue\")):",
-        new="if (revenue_year is not None and revenue_year > 0 and cash_flow_year is not None):",
+            "            and _period_end(trailing_year, \"operating_cash_flow\") == _period_end(trailing_year, \"revenue\")\n"
+            "            and _inputs_fresh(today, trailing_year.get(\"operating_cash_flow\"), trailing_year.get(\"revenue\"))):",
+        new="if (revenue_year is not None and revenue_year > 0 and cash_flow_year is not None\n"
+            "            and _inputs_fresh(today, trailing_year.get(\"operating_cash_flow\"), trailing_year.get(\"revenue\"))):",
     ),
     Mutant(
         id="fcf_drop_period_align",
         description="P/FCF ignores mismatched OCF vs capex period ends",
         old="and _period_end(trailing_year, \"operating_cash_flow\")\n"
-            "            == _period_end(trailing_year, \"capital_expenditures\")):",
-        new="):",
+            "            == _period_end(trailing_year, \"capital_expenditures\")\n"
+            "            and _inputs_fresh(today, trailing_year.get(\"operating_cash_flow\"),\n"
+            "                              trailing_year.get(\"capital_expenditures\"))):",
+        new="and _inputs_fresh(today, trailing_year.get(\"operating_cash_flow\"),\n"
+            "                              trailing_year.get(\"capital_expenditures\"))):",
     ),
 )
 

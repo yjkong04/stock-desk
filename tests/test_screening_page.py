@@ -78,6 +78,38 @@ def test_format_value_missing_is_minus():
     assert s.format_value("money", 5e9) == "$5.0B"
 
 
+def test_slider_label_says_sp500_not_spy():
+    labels = [label for _, label, _ in s.SLIDER_METRICS]
+    assert any("S&P 500" in label for label in labels)
+    assert not any("SPY" in label for label in labels)
+
+
+def test_price_signals_stale_when_older_than_last_nyse_session(tmp_path):
+    conn = db.connect(tmp_path / "desk.db")
+    now = datetime(2026, 12, 30, 20, 0, tzinfo=UTC)
+    db.upsert_universe_candidates(conn, [{"ticker": "AAA", "name": "Alpha"}], now)
+    db.upsert_universe_metrics(conn, [{
+        "ticker": "AAA", "metric_key": "momentum_21d", "value": 0.01,
+        "category": "quantitative_risk", "as_of": "2026-12-01",
+        "source": "yfinance", "retrieved_at": "2026-12-01T00:00:00+00:00",
+    }])
+    assert s.price_signals_stale(conn, now) is not None
+
+
+def test_price_signals_fresh_on_latest_session(tmp_path):
+    from desk import market_calendar
+    conn = db.connect(tmp_path / "desk.db")
+    now = datetime(2026, 12, 30, 20, 0, tzinfo=UTC)
+    session = market_calendar.last_completed_session(now)
+    db.upsert_universe_candidates(conn, [{"ticker": "AAA", "name": "Alpha"}], now)
+    db.upsert_universe_metrics(conn, [{
+        "ticker": "AAA", "metric_key": "momentum_21d", "value": 0.01,
+        "category": "quantitative_risk", "as_of": session.isoformat(),
+        "source": "yfinance", "retrieved_at": now.isoformat(),
+    }])
+    assert s.price_signals_stale(conn, now) is None
+
+
 def test_format_value_nan_and_inf_are_minus_not_literal_text():
     # Regression: `value not in (value,)` looks like a NaN check but CPython's tuple-membership
     # short-circuits on identity before `==`, so it never actually caught NaN -- a NaN/inf value

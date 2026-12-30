@@ -161,7 +161,22 @@ the first full run.
   themselves stay on the page with their dates, and a note names what was left out. A score built on fewer
   categories isn't a better one: on 2026-12-30, of the 18 S&P 500 scores that moved by 10 points or more, 14 rose,
   10 of them because every figure behind their financial health category was dropped.
-- **Backup revenue tags** (`edgar.BACKUP_FACT_TAGS`) fill only the periods that the main tags don't cover.
+- **Backup XBRL tags** (`edgar.BACKUP_FACT_TAGS`) fill only the periods that the main tags don't cover.
+  Beyond revenue, this covers abandoned equity (`StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest`),
+  capex (`PaymentsToAcquireProductiveAssets`), cash (`CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents`; the cash-equivalents-only tag is left out because it omits cash), long-term debt
+  (capital-lease obligation tags), and net income (`ProfitLoss`).
+- **Ratio `as_of` is the oldest SEC input date** among that ratio's inputs. A fresh debt date cannot hide
+  stale cash behind a newer stamp; if any input is older than 240 days, the ratio is omitted.
+- **Dotted share-class tickers** (`BRK.B`, `BF.B`) are normalized to the SEC/Yahoo dashed form (`BRK-B`,
+  `BF-B`) for universe refresh and EDGAR CIK lookup. A candidate saved under the dotted spelling moves to the
+  dashed one, with its cached metrics, on the next refresh. `AES` and `TECH` are missing from the SEC's
+  `company_tickers.json` despite live filings; `edgar.TICKER_CIK_OVERRIDES` maps them from submissions.
+- **Successor registrants** (e.g. XOM CIK `2115436`) fall back to a known predecessor (`PREDECESSOR_CIKS`)
+  when the successor cannot support a trailing twelve-month total.
+- **Nightly analyst bundle** applies the same 240-day filter and labels each fundamental with `period_type`
+  / `as_of`. Every action, hold included, has its evidence URLs verified and its dollar/percent figures checked against
+  the fetched data and the portfolio weights in the prompt. Figures match by size, so "down 5%" matches -0.05;
+  the check doesn't judge whether the direction is right.
 
 ## News
 

@@ -35,10 +35,31 @@ FACT_TAGS = {
     "capital_expenditures": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsForCapitalImprovements"],
 }
 # Used only for a period none of the tags above cover, so they fill gaps and never change a figure. Many
-# companies moved to one of these around 2018: utilities to the second, banks to the third.
+# companies moved to one of these around 2018: utilities to the second, banks to the third. Equity,
+# capex, cash, debt and net income have the same abandoned-tag pattern (UNH equity, AMZN/NVDA/HD
+# capex, JPM/PG/BAC cash).
 BACKUP_FACT_TAGS = {
     "revenue": ["RevenueFromContractWithCustomerIncludingAssessedTax", "RegulatedAndUnregulatedOperatingRevenue",
                 "RevenuesNetOfInterestExpense"],
+    "stockholders_equity": ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
+    "capital_expenditures": ["PaymentsToAcquireProductiveAssets"],
+    "cash": ["CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
+    "long_term_debt": ["LongTermDebtAndCapitalLeaseObligations",
+                       "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"],
+    "net_income": ["ProfitLoss"],
+}
+# company_tickers.json sometimes omits live NYSE/Nasdaq filers (AES, TECH as of 2026-12). Looked up
+# from each filer's submissions JSON and kept here so universe refresh and the nightly bundle still
+# resolve them. Prefer fixing via the public ticker map when the SEC restores the rows.
+TICKER_CIK_OVERRIDES = {
+    "AES": 874761,
+    "TECH": 842023,
+}
+# Successor shells can appear in the ticker map before they carry a usable annual XBRL history.
+# Map successor CIK -> predecessor CIK; history() falls back when the successor cannot support a
+# trailing twelve-month total for any flow metric.
+PREDECESSOR_CIKS = {
+    2115436: 34088,  # XOM: ExxonMobil Holdings Corp -> Exxon Mobil Corp
 }
 
 
@@ -84,7 +105,11 @@ class Edgar:
         return self._companies
 
     def cik(self, ticker: str) -> int:
-        t = ticker.upper()
+        """Resolve a ticker to its SEC CIK. Share-class dots become dashes (BRK.B -> BRK-B), matching
+        the SEC ticker file and Yahoo. Overrides cover filers missing from company_tickers.json."""
+        t = sec_ticker(ticker)
+        if t in TICKER_CIK_OVERRIDES:
+            return TICKER_CIK_OVERRIDES[t]
         for row in self._load_companies():
             if row["ticker"] == t:
                 return row["cik"]
@@ -151,8 +176,19 @@ class Edgar:
         period_end (a company switching XBRL tags over time, or a 10-Q reporting both a quarter
         and a cumulative year-to-date value with the same end date), the same disambiguation as
         the old single-value fundamentals() used applies per end date: prefer the shorter span
-        (quarter over year-to-date) and, if that ties, the most recently filed value."""
-        facts = self._get_json(FACTS_URL.format(cik=self.cik(ticker))).get("facts", {}).get("us-gaap", {})
+        (quarter over year-to-date) and, if that ties, the most recently filed value.
+
+        When the ticker-map CIK is a successor registrant without enough history for a trailing
+        twelve-month total, falls back to a known predecessor CIK (see PREDECESSOR_CIKS)."""
+        cik = self.cik(ticker)
+        result = self._history_for_cik(cik)
+        pred = PREDECESSOR_CIKS.get(cik)
+        if pred is not None and not _supports_trailing_year(result):
+            return self._history_for_cik(pred)
+        return result
+
+    def _history_for_cik(self, cik: int) -> dict[str, list[dict]]:
+        facts = self._get_json(FACTS_URL.format(cik=cik)).get("facts", {}).get("us-gaap", {})
         result: dict[str, list[dict]] = {}
         for name, tags in FACT_TAGS.items():
             by_end = {**_best_by_end(facts, BACKUP_FACT_TAGS.get(name, [])), **_best_by_end(facts, tags)}
@@ -164,10 +200,23 @@ class Edgar:
         return result
 
 
+def sec_ticker(ticker: str) -> str:
+    """Normalize a ticker the way the SEC ticker file and Yahoo spell share classes: BRK.B -> BRK-B.
+    Other endings (``.L``, ``.TO``) are left alone — those are exchanges, not share classes.
+    Same rule as `desk.db.dashed_share_class` (kept local so fetch never imports db)."""
+    return re.sub(r"\.([ABC])$", r"-\1", ticker.strip().upper())
+
+
 def _raw_xml_url(url: str) -> str:
     """The SEC links a Form 4 as .../xslF345X05/form4.xml, a web page rendered from the XML. The XML
     itself is the same path without the xsl folder. We keep citing the readable page."""
     return re.sub(r"/xsl[^/]*/(?=[^/]+$)", "/", url)
+
+
+def _supports_trailing_year(history: dict[str, list[dict]]) -> bool:
+    """True when at least one flow metric can form a trailing twelve-month total. Used to decide
+    whether a sparse successor registrant should fall back to its predecessor's XBRL history."""
+    return bool(trailing_year(history))
 
 
 def _span_days(period: dict) -> int | None:
