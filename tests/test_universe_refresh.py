@@ -251,6 +251,73 @@ def test_fundamentals_refresh_uses_a_full_year_and_drops_ratios_it_cannot_comput
     assert "price_to_sales" not in wide["BBB"]
 
 
+class FakeHistoryEdgar:
+    """Returns a full multi-period history() per ticker, so the YoY-growth path can be exercised
+    (FakeEdgar above wraps a single fact per metric, which never has a prior-year comparison)."""
+
+    def __init__(self, history_by_ticker: dict):
+        self.history_by_ticker = history_by_ticker
+
+    def history(self, ticker):
+        return self.history_by_ticker.get(ticker, {})
+
+
+def test_fundamentals_refresh_stores_revenue_growth_for_screening(tmp_path, monkeypatch):
+    # The Screening page's revenue_yoy_growth filter only appears if this job stores the metric.
+    csv_path = tmp_path / "candidates.csv"
+    csv_path.write_text("ticker,name\nAAA,Alpha Co\n")
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+
+    history = {"revenue": [
+        {"value": 1000.0, "start": "2025-07-01", "period_end": "2025-09-30", "form": "10-Q"},
+        {"value": 1200.0, "start": "2026-07-01", "period_end": "2026-09-30", "form": "10-Q"},
+    ]}
+    deps = universe_refresh.Deps(
+        edgar=FakeHistoryEdgar({"AAA": history}),
+        company_overview=lambda t: {"market_cap": 5_000_000.0},
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+    )
+    status = universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=tmp_path / "f.lock", deps=deps)
+    assert status == "ok"
+
+    conn = db.connect(db_path)
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert wide["AAA"]["revenue_yoy_growth"] == 0.2  # (1200 - 1000) / 1000
+
+
+def test_fundamentals_refresh_growth_never_mixes_a_quarter_with_an_annual_total(tmp_path, monkeypatch):
+    # A single series can hold both ~91-day quarterly facts and a ~365-day full-year fact. Growth
+    # must compare the latest quarter against a prior quarter, never against the ~4x-larger annual
+    # total. On the raw history the annual period (ending exactly a year before, value 4000) is the
+    # closest match to the YoY target, giving a misleading -70%; quarterly_only() drops it and the
+    # true quarter-over-quarter-year growth is +20%.
+    csv_path = tmp_path / "candidates.csv"
+    csv_path.write_text("ticker,name\nAAA,Alpha Co\n")
+    monkeypatch.setattr(universe_refresh, "CANDIDATES_PATH", csv_path)
+    db_path = tmp_path / "desk.db"
+    db.connect(db_path).close()
+
+    history = {"revenue": [
+        {"value": 4000.0, "start": "2024-10-01", "period_end": "2025-09-30", "form": "10-K"},
+        {"value": 1000.0, "start": "2025-07-22", "period_end": "2025-10-20", "form": "10-Q"},
+        {"value": 1200.0, "start": "2026-07-01", "period_end": "2026-09-30", "form": "10-Q"},
+    ]}
+    deps = universe_refresh.Deps(
+        edgar=FakeHistoryEdgar({"AAA": history}),
+        company_overview=lambda t: {"market_cap": 5_000_000.0},
+        edgar_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+        yfinance_limiter=universe_refresh.throttle.RateLimiter(1000.0, sleep=lambda s: None),
+    )
+    universe_refresh.run_fundamentals(now=NOW, db_path=db_path, lock_path=tmp_path / "f.lock", deps=deps)
+
+    conn = db.connect(db_path)
+    wide = {r["ticker"]: r for r in db.universe_metrics_wide(conn)}
+    assert wide["AAA"]["revenue_yoy_growth"] == 0.2  # quarter-vs-quarter, not quarter-vs-annual (-0.7)
+
+
 def test_fundamentals_refresh_respects_lock(tmp_path, monkeypatch):
     csv_path = tmp_path / "candidates.csv"
     _write_candidates_csv(csv_path)

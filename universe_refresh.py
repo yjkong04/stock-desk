@@ -22,7 +22,7 @@ from typing import Callable, Protocol
 
 from desk import clock, config, db, lock, signals, splits, valuation
 from desk.fetch import company, prices, throttle
-from desk.fetch.edgar import Edgar, trailing_year
+from desk.fetch.edgar import Edgar, quarterly_only, trailing_year
 
 CANDIDATES_PATH = config.DATA_DIR / "universe" / "sp500_constituents.csv"
 PRICE_LOCK_PATH = config.DATA_DIR / "universe_price.lock"
@@ -155,9 +155,14 @@ def _run_fundamentals(*, now, db_path, deps: Deps) -> str:
                 market_cap = overview.get("market_cap")
                 ratios = valuation.compute_ratios({key: periods[-1] for key, periods in history.items()},
                                                   trailing_year(history), market_cap)
-                for key, ratio in ratios.items():
-                    metric_rows.append({"ticker": t, "metric_key": key, "value": ratio["value"],
-                                        "category": ratio["category"], "as_of": ratio["as_of"],
+                # Growth rates must compare like periods: a quarter against the same quarter a year
+                # earlier, never a quarter against a mixed-in full-fiscal-year total. quarterly_only()
+                # restricts each metric to a single cadence first (see edgar.quarterly_only's docstring).
+                # The Screening page's revenue_yoy_growth filter reads these rows.
+                growth = valuation.compute_growth_rates(quarterly_only(history))
+                for key, metric in {**growth, **ratios}.items():
+                    metric_rows.append({"ticker": t, "metric_key": key, "value": metric["value"],
+                                        "category": metric["category"], "as_of": metric["as_of"],
                                         "source": "edgar", "retrieved_at": retrieved})
                 if market_cap is not None:
                     metric_rows.append({"ticker": t, "metric_key": "market_cap", "value": market_cap,
