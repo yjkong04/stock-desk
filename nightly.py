@@ -140,13 +140,17 @@ def _run(*, now: datetime, db_path: Path, raw_dir: Path, deps: Deps) -> str:
                 notes.append(f"Macro data skipped ({type(e).__name__})")
 
             # 4. One analysis per ticker.
-            last_ok = db.last_ok_date(conn, before=day)
-            default_since = last_ok + timedelta(days=1) if last_ok else day - timedelta(days=7)
+            # Read news/filings since this ticker's own last ok session (+1 day), so a ticker that
+            # failed one night still picks up that day's items next time. No prior ok → 7-day default;
+            # never reach back more than 30 days regardless.
+            earliest = day - timedelta(days=30)
             next_open = mc.session_open(mc.next_trading_day(day))
             ok = 0
             for t in todo:
                 try:
-                    since = default_since if db.recent_summaries(conn, t, 1) else day - timedelta(days=7)
+                    ticker_last_ok = db.last_ok_date_for_ticker(conn, t, before=day)
+                    since = ticker_last_ok + timedelta(days=1) if ticker_last_ok else day - timedelta(days=7)
+                    since = max(since, earliest)
                     td = deps.gather(t, day, since, since, db.recent_closes(conn, t, day, 30))
                     if t in no_price_today:
                         td.missing.append(f"prices (no data for {day.isoformat()})")

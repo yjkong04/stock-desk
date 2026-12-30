@@ -157,6 +157,62 @@ def test_news_window_matches_filings_window(env):
     assert seen[-1] == (date(2026, 11, 27), date(2026, 11, 25), date(2026, 11, 25))
 
 
+def test_news_window_reaches_back_to_before_a_tickers_own_failure(env):
+    """A ticker that failed one night must still pick up that night's news/filings once it recovers,
+    even if other tickers succeeded in the meantime (which advances the global last-ok date)."""
+    from datetime import date
+
+    c = env.conn()
+    db.add_ticker(c, "BBB", MIDNIGHT_WED)
+    c.close()
+    windows = {}  # (ticker, day) -> news_since
+
+    def gather(t, day, fs, ns, closes):
+        windows[(t, day)] = ns
+        return TickerData(data={"ticker": t}, urls={URL}, missing=[])
+
+    def fail_bbb(t, data, port, past, missing):
+        if t == "BBB":
+            raise analyst.ClaudeError("Usage limit reached")
+        return good_analysis(t, data, port, past, missing)
+
+    def run_night(now, analyze):
+        deps = env.deps(analyze=analyze)
+        deps.gather = gather
+        return nightly.run(now=now, db_path=env.db_path, raw_dir=env.raw, lock_path=env.lock, deps=deps)
+
+    # Night 1: both ok on Tue Nov 24. BBB's last ok is now Nov 24.
+    assert run_night(MIDNIGHT_WED, good_analysis) == "ok"
+    # Night 2: Wed Nov 25 (analyzed Thu Nov 26 00:00 ET, a holiday). AAA ok, BBB fails -> partial run,
+    # which advances the *global* last-ok date to Nov 25.
+    assert run_night(datetime(2026, 11, 26, 5, 0, tzinfo=UTC), fail_bbb) == "partial"
+    # Night 3: Fri Nov 27. BBB recovers; its window must start the day after its own last ok (Nov 24),
+    # i.e. Nov 25 -- covering the night it failed -- not Nov 26 (the day after the global last ok).
+    assert run_night(SAT_NOV_28, good_analysis) == "ok"
+    assert windows[("BBB", date(2026, 11, 27))] == date(2026, 11, 25)
+
+
+def test_news_window_never_reaches_back_more_than_30_days(env):
+    from datetime import date, timedelta
+
+    far_back = date(2026, 11, 24) - timedelta(days=50)
+    c = env.conn()
+    run_id = db.create_run(c, far_back, "nightly", MIDNIGHT_WED)
+    db.finish_run(c, run_id, "ok", None, MIDNIGHT_WED)
+    db.record_ticker(c, run_id, "AAA", "ok")
+    c.close()
+    windows = {}
+
+    def gather(t, day, fs, ns, closes):
+        windows[t] = ns
+        return TickerData(data={"ticker": t}, urls={URL}, missing=[])
+
+    deps = env.deps()
+    deps.gather = gather
+    assert nightly.run(now=MIDNIGHT_WED, db_path=env.db_path, raw_dir=env.raw, lock_path=env.lock, deps=deps) == "ok"
+    assert windows["AAA"] == date(2026, 11, 24) - timedelta(days=30)
+
+
 def test_partial_run_retries_only_failed_ticker(env):
     c = env.conn()
     db.add_ticker(c, "BBB", MIDNIGHT_WED)

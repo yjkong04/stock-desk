@@ -329,6 +329,15 @@ def last_ok_date(conn, before: date) -> date | None:
     return None if row[0] is None else date.fromisoformat(row[0])
 
 
+def last_ok_date_for_ticker(conn, ticker: str, before: date) -> date | None:
+    """The latest session this specific ticker was recorded ok, before `before` (None if never)."""
+    row = conn.execute(
+        "SELECT MAX(r.as_of_date) FROM run_tickers rt JOIN runs r ON r.id = rt.run_id "
+        "WHERE rt.ticker=? AND rt.status='ok' AND r.as_of_date < ?",
+        (ticker, before.isoformat())).fetchone()
+    return None if row[0] is None else date.fromisoformat(row[0])
+
+
 def failed_count(conn, run_id: int) -> int:
     return conn.execute("SELECT COUNT(*) FROM run_tickers WHERE run_id=? AND status='failed'",
                         (run_id,)).fetchone()[0]
