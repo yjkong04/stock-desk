@@ -110,6 +110,22 @@ def test_ratio_absent_when_denominator_zero_no_zero_division():
     assert "cash_to_debt" not in result
 
 
+def test_price_to_sales_absent_when_trailing_revenue_is_zero():
+    # Zero revenue is reported, not missing — still not a usable P/S denominator.
+    fundamentals = {"revenue": _fact(0)}
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
+    assert "price_to_sales" not in result
+
+
+def test_liabilities_to_assets_absent_when_total_assets_are_zero():
+    fundamentals = {
+        "total_liabilities": _fact(50),
+        "total_assets": _fact(0),
+    }
+    result = valuation.compute_ratios(fundamentals, fundamentals, market_cap=None)
+    assert "liabilities_to_assets" not in result
+
+
 def test_market_cap_none_skips_price_to_sales_but_not_others():
     fundamentals = {
         "revenue": _fact(100),
@@ -150,6 +166,12 @@ def test_price_to_earnings_skipped_when_net_income_not_positive():
 def test_price_to_book_skipped_when_stockholders_equity_missing_or_non_positive():
     assert "price_to_book" not in valuation.compute_ratios({}, {}, market_cap=1000)
     fundamentals = {"stockholders_equity": _fact(0)}
+    assert "price_to_book" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
+
+
+def test_price_to_book_absent_when_stockholders_equity_is_negative():
+    # Negative book equity is reported, not missing — P/B is still not meaningful.
+    fundamentals = {"stockholders_equity": _fact(-40)}
     assert "price_to_book" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
 
 
@@ -199,8 +221,10 @@ def test_growth_rate_negative_base_uses_absolute_value_for_sign():
 
 
 def test_growth_rate_picks_closest_period_within_tolerance():
-    # two candidate prior periods near the one-year mark; the closer one (within tolerance) wins
-    history = {"revenue": [_fact(70, "2025-08-01"), _fact(80, "2025-09-20"), _fact(100, "2026-09-30")]}
+    # Two candidate priors both within YOY_TOLERANCE_DAYS of the one-year mark.
+    # Target prior is 2025-09-30; 2025-08-25 is 36 days away, 2025-09-20 is 10.
+    # A "prefer farther" fault would pick 70 and report ~42.9% growth instead of 25%.
+    history = {"revenue": [_fact(70, "2025-08-25"), _fact(80, "2025-09-20"), _fact(100, "2026-09-30")]}
     result = valuation.compute_growth_rates(history)
     assert result["revenue_yoy_growth"]["value"] == pytest.approx(100 / 80 - 1)
 
