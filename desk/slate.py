@@ -149,6 +149,8 @@ def eligible_companies(
             continue
         if not c.issuer_id or not str(c.issuer_id).strip():
             continue
+        if db.valid_market_cap(c.market_cap) is None:
+            continue
         if c.price_as_of < last_completed_session:
             continue
         if ticker in blocked_tickers or c.issuer_id in blocked_issuers:
@@ -300,7 +302,7 @@ def companies_from_db(
     """Build selector inputs from cached universe profiles + last stored price date.
 
     Ranking signals (catalyst / screener) are supplied by the caller so unit tests never hit
-    the network. Tickers without sector, issuer_id, market_cap, or any price row are omitted.
+    the network. Tickers without sector, issuer_id, a valid market_cap, or any price row are omitted.
     """
     catalyst_tickers = catalyst_tickers or set()
     screener_scores = screener_scores or {}
@@ -309,7 +311,7 @@ def companies_from_db(
     for row in db.universe_company_profiles(conn):
         sector = known_sector(row.get("sector"))
         issuer_id = row.get("issuer_id")
-        market_cap = row.get("market_cap")
+        market_cap = db.valid_market_cap(row.get("market_cap"))
         if sector is None or not issuer_id or market_cap is None:
             continue
         price_as_of = db.last_price_date(conn, row["ticker"])
@@ -322,7 +324,7 @@ def companies_from_db(
                 name=row["name"],
                 issuer_id=str(issuer_id),
                 sector=sector,
-                market_cap=float(market_cap),
+                market_cap=market_cap,
                 price_as_of=price_as_of,
                 catalyst_score=float(catalyst_scores.get(ticker, 0.0)),
                 screener_score=float(screener_scores.get(ticker, 0.0)),

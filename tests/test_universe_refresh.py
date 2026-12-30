@@ -546,3 +546,23 @@ def test_complete_overview_replaces_cached_profile(tmp_path, monkeypatch):
     assert (fresh["sector"], fresh["market_cap"]) == ("Industrials", 6e6)
     assert fresh["profile_updated_at"] == clock.iso(LATER)
     assert note is None
+
+
+@pytest.mark.parametrize("bad", [0.0, -5.0, float("inf")])
+def test_invalid_cached_market_cap_is_dropped(tmp_path, monkeypatch, bad):
+    _refresh_profile(tmp_path, monkeypatch, {"sector": "Technology", "market_cap": 5e6})
+    conn = db.connect(tmp_path / "desk.db")
+    conn.execute("UPDATE universe_candidates SET market_cap=?", (bad,))
+    conn.commit()
+    conn.close()
+    profile, note = _refresh_profile(tmp_path, monkeypatch, {"sector": "Technology", "market_cap": None}, now=LATER)
+    assert profile["market_cap"] is None
+    assert "cached" not in note
+
+
+def test_invalid_market_cap_does_not_replace_cached_one():
+    conn = db.connect(":memory:")
+    db.upsert_universe_company_profile(conn, "AAA", sector="Energy", issuer_id="1", market_cap=5e6, now=NOW, name="A")
+    kept = db.upsert_universe_company_profile(conn, "AAA", sector="Energy", issuer_id="1", market_cap=0.0, now=LATER)
+    assert kept == ["market_cap"]
+    assert db.universe_company_profiles(conn)[0]["market_cap"] == 5e6

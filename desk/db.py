@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import numbers
 import re
 import sqlite3
 from datetime import date, datetime
@@ -420,6 +421,14 @@ def upsert_universe_candidates(conn, rows: list[dict], now: datetime) -> None:
     conn.commit()
 
 
+def valid_market_cap(value) -> float | None:
+    """The market cap as a float, or None unless it is a finite number above zero."""
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return None
+    cap = float(value)
+    return cap if math.isfinite(cap) and cap > 0 else None
+
+
 def upsert_universe_company_profile(
     conn,
     ticker: str,
@@ -437,7 +446,9 @@ def upsert_universe_company_profile(
 
     A None leaves the cached value in place, so one failed fetch doesn't empty the cache. Returns the
     fields kept that way. While any is kept, `profile_updated_at` stays at its earlier time.
+    An invalid market cap counts as None, whether it is new or cached.
     """
+    market_cap = valid_market_cap(market_cap)
     t = dashed_share_class(normalize_ticker(ticker))
     row = conn.execute("SELECT sector, issuer_id, market_cap, profile_updated_at "
                        "FROM universe_candidates WHERE ticker=?", (t,)).fetchone()
@@ -452,8 +463,10 @@ def upsert_universe_company_profile(
         )
     else:
         new = {"sector": sector, "issuer_id": issuer_id, "market_cap": market_cap}
-        kept = [k for k, v in new.items() if v is None and row[k] is not None]
-        merged = {k: row[k] if v is None else v for k, v in new.items()}
+        cached = {"sector": row["sector"], "issuer_id": row["issuer_id"],
+                  "market_cap": valid_market_cap(row["market_cap"])}
+        kept = [k for k, v in new.items() if v is None and cached[k] is not None]
+        merged = {k: cached[k] if v is None else v for k, v in new.items()}
         stamp = row["profile_updated_at"] if kept else clock.iso(now)
         conn.execute(
             "UPDATE universe_candidates SET sector=?, issuer_id=?, market_cap=?, profile_updated_at=? "

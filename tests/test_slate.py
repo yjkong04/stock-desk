@@ -372,3 +372,19 @@ def test_fallback_fills_only_after_every_target_bucket():
     ]
     assert {c.ticker for c in result.cards[3:]} == {"MID", "SML"}
     assert [c.selection_bucket for c in result.cards[3:]] == ["fallback", "fallback"]
+
+
+def test_invalid_market_cap_is_excluded():
+    session = SESSIONS[10]
+    conn = db.connect(":memory:")
+    now = datetime(2026, 1, 15, tzinfo=UTC)
+    for ticker, cap in (("ZERO", 0.0), ("NEG", -1.0), ("INF", float("inf")), ("NAN", float("nan"))):
+        db.upsert_universe_company_profile(conn, ticker, sector="Energy", issuer_id=ticker, market_cap=1e9,
+                                           now=now, name=ticker)
+        conn.execute("UPDATE universe_candidates SET market_cap=? WHERE ticker=?", (cap, ticker))
+        seed_prices(conn, ticker, {session: (10.0, 10.0)})
+        assert slate.eligible_companies(
+            [_company(ticker, market_cap=cap, price_as_of=session)], session_date=session,
+            past_slates=[], last_completed_session=session,
+        ) == []
+    assert slate.companies_from_db(conn) == []
