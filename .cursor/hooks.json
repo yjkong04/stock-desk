@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {
+        "command": ".claude/hooks/verify-on-stop.py --cursor",
+        "timeout": 10
+      }
+    ],
+    "stop": [
+      {
+        "command": ".claude/hooks/verify-on-stop.py --cursor",
+        "timeout": 600,
+        "loop_limit": 1
+      }
+    ]
+  }
+}

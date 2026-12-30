@@ -1,8 +1,7 @@
 ---
 name: quant-researcher
 description: Use for feature engineering, forecasting models, chronological/walk-forward validation, backtesting, and prediction-uncertainty analysis per docs/application_scope.md §C and docs/modeling_methodology.md. Use PROACTIVELY for any work under desk/features/, desk/models/, or desk/backtesting/ (once they exist), and for any change to how a model is trained or evaluated.
-tools: Read, Write, Edit, Bash, Grep, Glob
-model: sonnet
+model: inherit
 ---
 
 # Mission

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Claude Code Stop hook: after a code change, committed or not, run make check.
-If checks fail, block once with the real failure output so the agent fixes the cause.
+"""Stop hook for Claude Code and Cursor: after a code change, committed or not, run make check.
+If checks fail, send the agent back once with the real failure output so it fixes the cause.
+
+.claude/settings.json runs this script as is. .cursor/hooks.json runs it with --cursor.
 
 To notice commits, the hook remembers one commit in a file inside .git and compares HEAD with it.
-The same script runs on UserPromptSubmit, only to remember where work starts in a new checkout."""
+The same script runs when a prompt is sent, only to remember where work starts in a new checkout."""
 from __future__ import annotations
 
 import json
@@ -82,31 +84,52 @@ def commits_need_check(root: str, base: str, head: str) -> bool:
     return any(needs_check(path) for path in diff.split("\0") if path)
 
 
-def report_missing_tool(detail: str) -> None:
+PROMPT_EVENTS = ("UserPromptSubmit", "beforeSubmitPrompt")  # Claude Code, Cursor
+
+
+def from_cursor(payload: dict) -> bool:
+    # Read the payload, not the environment: Claude Code started inside Cursor inherits Cursor's.
+    return "cursor_version" in payload or "conversation_id" in payload
+
+
+def missing_tool_answer(detail: str, cursor: bool) -> dict:
     # A tool is missing here; the agent can't fix that in application code.
-    print(
-        json.dumps(
-            {"systemMessage": "make check could not finish, a tool is missing:\n" + detail[-300:]}
-        )
-    )
+    message = "make check could not finish, a tool is missing:\n" + detail[-300:]
+    if cursor:
+        # Cursor's stop hook can only send the agent back. stderr shows in its Hooks output.
+        print(message, file=sys.stderr)
+        return {}
+    return {"systemMessage": message}
 
 
-def main() -> None:
+def block_answer(tail: str, cursor: bool) -> dict:
+    reason = ("make check failed. Fix the cause without weakening checks. "
+              "Rerun and paste the real output.\n\n" + tail)
+    if cursor:
+        return {"followup_message": reason}
+    return {"decision": "block", "reason": reason}
+
+
+def main(cursor: bool) -> dict:
     payload = json.load(sys.stdin)
-    if payload.get("stop_hook_active"):
-        return  # already sent back once
+    if not cursor and from_cursor(payload):
+        return {}  # Cursor also runs Claude Code's hooks; .cursor/hooks.json already covers it
+    if payload.get("stop_hook_active") or payload.get("loop_count"):
+        return {}  # already sent back once
+    if cursor and payload.get("status", "completed") != "completed":
+        return {}  # the user stopped the agent, or it errored
     if os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli":
-        return  # non-interactive SDK runs; don't trap the caller
+        return {}  # non-interactive SDK runs; don't trap the caller
 
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     head = resolve_commit(root, "HEAD")
 
-    if payload.get("hook_event_name") == "UserPromptSubmit":
+    if payload.get("hook_event_name") in PROMPT_EVENTS:
         # Never overwrite: this event can also fire mid-turn, after the agent has committed.
-        # Print nothing, because Claude Code adds this event's output to the prompt.
+        # Print nothing for Claude Code, which adds this event's output to the prompt.
         if head and not has_memory(root):
             remember_commit(root, head)
-        return
+        return {"continue": True} if cursor else {}
 
     base = remembered_commit(root)
     if not base:
@@ -115,7 +138,7 @@ def main() -> None:
     if not (any(needs_check(path) for path in changed_paths(root))
             or commits_need_check(root, base, head)):
         remember_commit(root, head)
-        return
+        return {}
 
     with tempfile.TemporaryDirectory() as tmp:
         # make hides scripts/check.sh's exit 127 behind exit 2, so the script leaves a note here.
@@ -132,34 +155,24 @@ def main() -> None:
                 check=False,
             )
         except FileNotFoundError:
-            report_missing_tool("make is not installed or not on PATH.")
-            return
-        missing_tool = ""
-        if os.path.exists(missing_tool_file):
-            with open(missing_tool_file, encoding="utf-8") as f:
-                missing_tool = f.read().strip()
+            return missing_tool_answer("make is not installed or not on PATH.", cursor)
+        tool_missing = os.path.exists(missing_tool_file)
 
     tail = (result.stdout or "")[-2000:]
-    if result.returncode == 127 or (result.returncode and missing_tool):
-        report_missing_tool(tail)  # includes uv's own error when it couldn't start
-    elif result.returncode:
+    if result.returncode == 127 or (result.returncode and tool_missing):
+        return missing_tool_answer(tail, cursor)
+    if result.returncode:
         # head stays unremembered, so the next turn checks these commits again.
-        print(
-            json.dumps(
-                {
-                    "decision": "block",
-                    "reason": (
-                        "make check failed. Fix the cause without weakening checks. "
-                        "Rerun and paste the real output.\n\n" + tail
-                    ),
-                }
-            )
-        )
-    else:
-        remember_commit(root, head)
+        return block_answer(tail, cursor)
+    remember_commit(root, head)
+    return {}
 
 
+cursor_mode = "--cursor" in sys.argv[1:]
 try:
-    main()
+    answer = main(cursor_mode)
 except Exception as e:
     print(f"verify-on-stop: {e}", file=sys.stderr)  # a broken hook must not block the agent
+    answer = {}
+if answer or cursor_mode:
+    print(json.dumps(answer))  # Cursor expects JSON even when there is nothing to say

@@ -1,8 +1,7 @@
 ---
 name: bug-planter
 description: Use only for a verifier drill (see .claude/skills/verifier-drill). Plants one realistic bug in each throwaway copy of the app it is given, to find out whether dashboard-verifier notices. Never use on the repository itself.
-tools: Read, Edit, Bash
-model: sonnet
+model: inherit
 ---
 
 # Mission

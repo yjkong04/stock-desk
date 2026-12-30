@@ -184,6 +184,11 @@ Definitions live in `.claude/agents/*.md`; each one states its mission, the proj
 should read first, its responsibilities, what it's *not* allowed to touch, its testing bar, and
 the exact shape of the report it hands back.
 
+Cursor reads copies in `.cursor/agents/`. After editing an agent, run
+`uv run python -m scripts.sync_cursor_agents` to refresh them. The shared skills live in
+`.agents/skills/`, and `.claude/skills/` links to them so Claude Code finds them too. When an agent
+in either tool finishes after changing code, `.claude/hooks/verify-on-stop.py` runs `make check`.
+
 ### Checking the dashboard in a browser
 
 ```
