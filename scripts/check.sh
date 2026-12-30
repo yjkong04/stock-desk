@@ -1,5 +1,5 @@
 #!/bin/sh
-# Same gate locally and in spirit as CI: pytest, then pyright.
+# Same gate locally and in spirit as CI: lockfile env, pytest, then pyright.
 # Fail closed if a required tool is missing or pytest collects/runs nothing.
 set -eu
 
@@ -22,6 +22,13 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 if ! command -v uv >/dev/null 2>&1; then
     missing_tool "uv is required (https://docs.astral.sh/uv/). Install it, then rerun make check."
+fi
+
+# Match CI: install the locked env before --no-sync pytest/pyright. A venv that
+# predates a new dependency (e.g. psycopg) would otherwise pass tests that mock
+# it and then fail pyright with reportMissingImports.
+if [ -f uv.lock ]; then
+    uv sync --locked
 fi
 
 # Confirm both tools exist in the project env before spending time on tests.
