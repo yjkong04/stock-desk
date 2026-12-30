@@ -169,6 +169,12 @@ def test_price_to_book_skipped_when_stockholders_equity_missing_or_non_positive(
     assert "price_to_book" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
 
 
+def test_price_to_book_absent_when_stockholders_equity_is_negative():
+    # Negative book equity is reported, not missing — P/B is still not meaningful.
+    fundamentals = {"stockholders_equity": _fact(-40)}
+    assert "price_to_book" not in valuation.compute_ratios(fundamentals, fundamentals, market_cap=1000)
+
+
 def test_price_to_free_cash_flow_skipped_when_free_cash_flow_not_positive():
     # capex exceeds operating cash flow -- free cash flow is negative, ratio shouldn't appear
     fundamentals = {"operating_cash_flow": _fact(5), "capital_expenditures": _fact(10)}

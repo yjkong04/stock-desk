@@ -136,6 +136,12 @@ MUTANTS: tuple[Mutant, ...] = (
         new="if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity >= 0:",
     ),
     Mutant(
+        id="price_to_book_allow_negative_equity",
+        description="P/B allows a negative stockholders-equity denominator (!= 0 instead of > 0)",
+        old="if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity > 0:",
+        new="if market_cap is not None and market_cap > 0 and stockholders_equity is not None and stockholders_equity != 0:",
+    ),
+    Mutant(
         id="free_cash_flow_add_capex",
         description="Free cash flow adds capex instead of subtracting it",
         old="free_cash_flow = cash_flow_year - capex_year",
