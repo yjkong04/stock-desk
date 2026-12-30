@@ -130,6 +130,66 @@ def test_unknown_sector_excluded_cannot_bypass_diversity():
     assert all(c.sector.strip() for c in result.cards)
 
 
+def test_mixed_case_sector_labels_share_one_cap():
+    """Technology / technology / TECHNOLOGY count as one sector — at most 2 on a slate."""
+    session = SESSIONS[11]
+    tech = [
+        _company("TECH0", sector="Technology", has_catalyst=True, catalyst_score=300,
+                 market_cap=9e12, price_as_of=session),
+        _company("TECH1", sector="technology", has_catalyst=True, catalyst_score=290,
+                 market_cap=8e12, price_as_of=session),
+        _company("TECH2", sector="TECHNOLOGY", has_screener=True, screener_score=280,
+                 market_cap=7e12, price_as_of=session),
+        _company("TECH3", sector="TeChNoLoGy", has_screener=True, screener_score=270,
+                 market_cap=6e12, price_as_of=session),
+    ]
+    fillers = [
+        _company(f"F{i}", sector=s, market_cap=1e11 - i, price_as_of=session,
+                 has_catalyst=(i < 2), catalyst_score=50 - i,
+                 has_screener=(i >= 2), screener_score=40 - i)
+        for i, s in enumerate(
+            ["Health Care", "Financials", "Energy", "Utilities", "Materials", "Industrials"]
+        )
+    ]
+    result = slate.select_slate(
+        tech + fillers, session_date=session, past_slates=[], last_completed_session=session,
+    )
+    assert result is not None
+    tech_cards = [c for c in result.cards if c.sector.casefold() == "technology"]
+    assert len(tech_cards) <= 2
+    assert len(result.cards) == 5
+
+
+def test_literal_unknown_sector_placeholders_excluded():
+    """Unknown / unknown / UNKNOWN / N/A / None are missing sectors, not a bypass bucket."""
+    session = SESSIONS[12]
+    placeholders = [
+        _company("U0", sector="Unknown", has_catalyst=True, catalyst_score=999,
+                 market_cap=9e12, price_as_of=session),
+        _company("U1", sector="unknown", has_catalyst=True, catalyst_score=998,
+                 market_cap=8e12, price_as_of=session),
+        _company("U2", sector="UNKNOWN", has_screener=True, screener_score=997,
+                 market_cap=7e12, price_as_of=session),
+        _company("U3", sector="N/A", has_screener=True, screener_score=996,
+                 market_cap=6e12, price_as_of=session),
+        _company("U4", sector="None", market_cap=5e12, price_as_of=session),
+    ]
+    real = [
+        _company(f"R{i}", sector=s, market_cap=1e11 - i, price_as_of=session,
+                 has_catalyst=True, catalyst_score=100 - i)
+        for i, s in enumerate(
+            ["Technology", "Health Care", "Financials", "Energy", "Utilities", "Materials"]
+        )
+    ]
+    result = slate.select_slate(
+        placeholders + real, session_date=session, past_slates=[], last_completed_session=session,
+    )
+    assert result is not None
+    tickers = {c.ticker for c in result.cards}
+    assert tickers.isdisjoint({"U0", "U1", "U2", "U3", "U4"})
+    assert all(c.sector.casefold() not in {"unknown", "n/a", "none"} for c in result.cards)
+
+
 def test_stale_price_exclusion():
     session = SESSIONS[20]
     last_completed = mc.sessions(date(2026, 1, 2), session)[-2]  # prior session

@@ -100,11 +100,27 @@ def cooldown_sessions(session_date: date, n: int = COOLDOWN_SESSIONS) -> list[da
     return prior[-n:] if n else []
 
 
+# Placeholder labels that mean "no real sector" — excluded so they cannot bypass the ≤2 cap.
+_UNKNOWN_SECTORS = frozenset({"unknown", "n/a", "na", "none"})
+
+
 def _normalize_sector(sector: str | None) -> str | None:
+    """Return a displayable sector, or None when missing / a known placeholder.
+
+    Placeholders are matched case-insensitively (`Unknown`, `N/A`, `None`, …). Valid sectors keep
+    their trimmed casing for cards; counting uses `_sector_key` so mixed case cannot bypass the cap.
+    """
     if sector is None:
         return None
     cleaned = sector.strip()
-    return cleaned or None
+    if not cleaned or cleaned.casefold() in _UNKNOWN_SECTORS:
+        return None
+    return cleaned
+
+
+def _sector_key(sector: str) -> str:
+    """Case-insensitive key for the ≤2-per-sector hard cap."""
+    return sector.strip().casefold()
 
 
 def eligible_companies(
@@ -195,7 +211,7 @@ def _can_add(
         return False
     if any(c.issuer_id == company.issuer_id for c in chosen):
         return False
-    if sector_counts.get(company.sector, 0) >= MAX_PER_SECTOR:
+    if sector_counts.get(_sector_key(company.sector), 0) >= MAX_PER_SECTOR:
         return False
     return True
 
@@ -239,7 +255,8 @@ def select_slate(
                 continue
             chosen.append(company)
             buckets.append(bucket)
-            sector_counts[company.sector] = sector_counts.get(company.sector, 0) + 1
+            key = _sector_key(company.sector)
+            sector_counts[key] = sector_counts.get(key, 0) + 1
             return True
         return False
     for bucket, target in BUCKET_TARGETS:
@@ -292,10 +309,10 @@ def companies_from_db(
     catalyst_scores = catalyst_scores or {}
     out: list[Company] = []
     for row in db.universe_company_profiles(conn):
-        sector = row.get("sector")
+        sector = _normalize_sector(row.get("sector"))
         issuer_id = row.get("issuer_id")
         market_cap = row.get("market_cap")
-        if not sector or not issuer_id or market_cap is None:
+        if sector is None or not issuer_id or market_cap is None:
             continue
         price_as_of = db.last_price_date(conn, row["ticker"])
         if price_as_of is None:
