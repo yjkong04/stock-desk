@@ -1,6 +1,7 @@
-"""Turns one ticker's fetched data into a validated analysis via headless Claude Code.
+"""Turns one ticker's fetched data into a validated analysis via Claude.
 
-Claude runs with every tool disabled: it can read the prompt and return JSON, nothing else.
+Default path: headless Claude Code CLI (`claude -p`) with every agent tool disabled.
+Optional path: Anthropic Messages API (`STOCK_DESK_CLAUDE_RUNNER=api`) for hosted runs.
 """
 from __future__ import annotations
 
@@ -10,8 +11,9 @@ import subprocess
 import tempfile
 import time
 from string import Template
-from typing import Callable, Literal
+from typing import Any, Callable, Literal, Protocol
 
+import requests
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from desk import config
@@ -77,6 +79,18 @@ class NoEvidenceError(AnalysisError):
 
 
 Runner = Callable[[str, "dict | None"], str]
+
+# Forced structured-output tool name for the Messages API (not an agent tool the model can browse with).
+_API_OUTPUT_TOOL = "submit_analysis"
+_TRANSIENT_HTTP = frozenset({429, 500, 502, 503, 504, 529})
+_NONRETRYABLE_HTTP = frozenset({400, 401, 403})
+
+
+class HttpPoster(Protocol):
+    """The one method run_claude_api needs from an HTTP client (requests or a test fake)."""
+
+    def post(self, url: str, *, json: Any = None, headers: Any = None, timeout: Any = None) -> Any: ...
+
 
 PROMPT = Template("""You are the research analyst for a paper-trading portfolio (simulated money, used for learning).
 Review one stock using ONLY the material inside the data block below, then decide: buy, sell, or hold.
@@ -147,6 +161,156 @@ def run_claude(prompt: str, schema: dict | None, model: str | None = None) -> st
     return proc.stdout
 
 
+def api_model_id(model: str | None = None) -> str:
+    """Map Claude Code CLI aliases (`sonnet`, `opus`, …) to Messages API model IDs."""
+    name = (model or config.CLAUDE_TICKER_MODEL).strip()
+    if name.startswith("claude-") or "/" in name:
+        return name
+    if name == "sonnet":
+        return config.ANTHROPIC_MODEL
+    if name == "opus":
+        return config.ANTHROPIC_OPUS_MODEL
+    # Unknown alias: still prefer the configured Sonnet default over inventing a third ID.
+    return config.ANTHROPIC_MODEL
+
+
+def _scrub_secret(text: str, secret: str) -> str:
+    if not secret:
+        return text
+    return text.replace(secret, "[REDACTED]")
+
+
+def _cli_success_envelope(*, structured: dict | None = None, result: str = "") -> str:
+    """Same shape `parse_cli_output` already understands, so API and CLI runners stay interchangeable."""
+    obj: dict[str, Any] = {"type": "result", "subtype": "success", "is_error": False, "result": result}
+    if structured is not None:
+        obj["structured_output"] = structured
+    return json.dumps(obj)
+
+
+def _parse_api_content(body: dict, *, structured: bool, api_key: str) -> str:
+    content = body.get("content")
+    if not isinstance(content, list) or not content:
+        raise ClaudeError("Anthropic API returned no content blocks")
+
+    if structured:
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                raw_input = block.get("input")
+                if isinstance(raw_input, dict):
+                    return _cli_success_envelope(structured=raw_input)
+                raise ClaudeError("Anthropic API tool_use block is missing a JSON object input")
+        raise ClaudeError("Anthropic API response is missing the expected tool_use block")
+
+    texts: list[str] = []
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "text":
+            texts.append(str(block.get("text", "")))
+    if not texts:
+        raise ClaudeError("Anthropic API response is missing a text block")
+    return _cli_success_envelope(result="".join(texts).strip())
+
+
+def run_claude_api(
+    prompt: str,
+    schema: dict | None,
+    model: str | None = None,
+    *,
+    session: HttpPoster | None = None,
+    api_key: str | None = None,
+    timeout: float | None = None,
+) -> str:
+    """Call the Anthropic Messages API and return a CLI-compatible JSON envelope string.
+
+    When `schema` is set, the request forces a single structured tool (`submit_analysis`) whose
+    `input_schema` is that schema — no browsing or other agent tools. When `schema` is None
+    (digest), the model returns plain text. Never logs or re-raises the API key.
+    """
+    key = api_key if api_key is not None else config.ANTHROPIC_API_KEY
+    if not key:
+        raise ClaudeError("ANTHROPIC_API_KEY is not set")
+
+    client: HttpPoster = session if session is not None else requests
+    model_id = api_model_id(model)
+    wait_s = config.CLAUDE_TIMEOUT_S if timeout is None else timeout
+    headers = {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": config.ANTHROPIC_VERSION,
+    }
+    payload: dict[str, Any] = {
+        "model": model_id,
+        "max_tokens": config.ANTHROPIC_MAX_TOKENS,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if schema is not None:
+        payload["tools"] = [{
+            "name": _API_OUTPUT_TOOL,
+            "description": "Submit the analysis as structured JSON matching the schema.",
+            "input_schema": schema,
+        }]
+        payload["tool_choice"] = {"type": "tool", "name": _API_OUTPUT_TOOL}
+
+    try:
+        resp = client.post(config.ANTHROPIC_API_URL, json=payload, headers=headers, timeout=wait_s)
+    except requests.Timeout as e:
+        raise TransientClaudeError("Anthropic API timed out") from e
+    except requests.ConnectionError as e:
+        raise TransientClaudeError("Anthropic API connection error") from e
+    except requests.RequestException as e:
+        msg = _scrub_secret(f"{type(e).__name__}: {e}"[:300], key)
+        raise TransientClaudeError(f"Anthropic API request failed ({msg})") from None
+
+    status = getattr(resp, "status_code", None)
+    try:
+        body = resp.json() if hasattr(resp, "json") else None
+    except (ValueError, json.JSONDecodeError):
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+
+    err_text = ""
+    if isinstance(body.get("error"), dict):
+        err_text = str(body["error"].get("message") or body["error"])
+    elif isinstance(body.get("error"), str):
+        err_text = body["error"]
+    err_text = _scrub_secret(err_text, key)[:300]
+
+    if status in _NONRETRYABLE_HTTP:
+        detail = err_text or f"HTTP {status}"
+        raise ClaudeError(f"Anthropic API rejected the request ({detail})")
+    if status in _TRANSIENT_HTTP:
+        detail = err_text or f"HTTP {status}"
+        raise TransientClaudeError(f"Anthropic API temporarily unavailable ({detail})")
+    if status is not None and status >= 400:
+        detail = err_text or f"HTTP {status}"
+        raise ClaudeError(f"Anthropic API error ({detail})")
+
+    try:
+        return _parse_api_content(body, structured=schema is not None, api_key=key)
+    except ClaudeError:
+        raise
+    except (TypeError, KeyError, json.JSONDecodeError) as e:
+        raise ClaudeError(f"Anthropic API returned a malformed response ({type(e).__name__})") from None
+
+
+def default_runner(*, model: str | None = None) -> Runner:
+    """CLI or API runner from `STOCK_DESK_CLAUDE_RUNNER` (default `cli`).
+
+    Invalid values (including `""` or `"anthropic"`) raise `ValueError` — never a silent CLI fallback.
+    """
+    use_model = model
+    kind = config.resolve_claude_runner(config.CLAUDE_RUNNER)
+    if kind == "api":
+        def run_api(prompt: str, schema: dict | None) -> str:
+            return run_claude_api(prompt, schema, model=use_model)
+        return run_api
+
+    def run_cli(prompt: str, schema: dict | None) -> str:
+        return run_claude(prompt, schema, model=use_model)
+    return run_cli
+
+
 def parse_cli_output(stdout: str, structured: bool):
     try:
         obj = json.loads(stdout)
@@ -192,7 +356,9 @@ def _trade_shape_only(e: Exception | None) -> bool:
 
 
 def analyze_ticker(ticker: str, data: dict, portfolio: dict, past_summaries: list[str], missing: list[str],
-                   runner: Runner = run_claude) -> TickerAnalysis:
+                   runner: Runner | None = None) -> TickerAnalysis:
+    if runner is None:
+        runner = default_runner()
     prompt = build_prompt(ticker, data, portfolio, past_summaries, missing)
     schema = TickerAnalysis.model_json_schema()
     last: Exception | None = None
@@ -213,8 +379,12 @@ def analyze_ticker(ticker: str, data: dict, portfolio: dict, past_summaries: lis
     raise AnalysisError(f"No valid analysis after 2 tries ({type(last).__name__})")
 
 
-def unverified_sources(analysis: TickerAnalysis, allowed_urls: set[str]) -> list[str]:
-    """URLs cited in evidence that were not fetched tonight. Applies to buy, sell, and hold."""
+class HasEvidence(Protocol):
+    evidence: list[Evidence]
+
+
+def unverified_sources(analysis: HasEvidence, allowed_urls: set[str]) -> list[str]:
+    """URLs cited in evidence that were not fetched. Applies to buy/sell/hold and beat/trail/hold."""
     return [e.url for e in analysis.evidence if e.url not in allowed_urls]
 
 
@@ -327,19 +497,31 @@ def _collect_numbers_from_text(text: str, money: set[float], percent: set[float]
         percent.add(float(match.group(1)))
 
 
-def ungrounded_numbers(analysis: TickerAnalysis, data: dict) -> list[str]:
+def _analysis_texts(analysis: Any) -> list[str]:
+    """Collect citation-bearing prose from a ticker or hosted-card analysis."""
+    texts: list[str] = []
+    summary = getattr(analysis, "summary", None)
+    if isinstance(summary, str) and summary:
+        texts.append(summary)
+    texts.append(str(analysis.thesis))
+    texts.append(str(analysis.invalidation))
+    texts.extend(str(r) for r in analysis.risks)
+    texts.extend(str(e.claim) for e in analysis.evidence)
+    return texts
+
+
+def ungrounded_numbers(analysis: Any, data: dict) -> list[str]:
     """Dollar and percent figures in the analysis text that do not appear (within rounding) in `data`.
 
-    Scans summary, thesis, risks, invalidation, and every evidence claim. `$` citations are checked
-    only against monetary/price amounts; `%` citations only against rate/return/growth/margin fields
-    and `%` text already in the bundle — never against `recent_closes` prices or bare counts.
+    Scans summary (when present), thesis, risks, invalidation, and every evidence claim. `$`
+    citations are checked only against monetary/price amounts; `%` citations only against
+    rate/return/growth/margin fields and `%` text already in the bundle — never against
+    `recent_closes` prices or bare counts.
     """
     money, percent = _collect_typed_bundle_numbers(data)
-    texts = [analysis.summary, analysis.thesis, analysis.invalidation, *analysis.risks,
-             *(e.claim for e in analysis.evidence)]
     bad: list[str] = []
     seen: set[str] = set()
-    for text in texts:
+    for text in _analysis_texts(analysis):
         for match in _MONEY_RE.finditer(text):
             token = match.group(0).strip()
             cited = _money_value(match)
@@ -355,10 +537,8 @@ def ungrounded_numbers(analysis: TickerAnalysis, data: dict) -> list[str]:
     return bad
 
 
-def _run_digest_model(prompt: str, schema: dict | None) -> str:
-    return run_claude(prompt, schema, model=config.CLAUDE_DIGEST_MODEL)
-
-
-def write_digest(summaries: dict[str, str], macro: dict, runner: Runner = _run_digest_model) -> str:
+def write_digest(summaries: dict[str, str], macro: dict, runner: Runner | None = None) -> str:
+    if runner is None:
+        runner = default_runner(model=config.CLAUDE_DIGEST_MODEL)
     prompt = DIGEST_PROMPT.substitute(data=_dumps({"summaries": summaries, "macro": macro}))
     return _ask(runner, prompt, None)

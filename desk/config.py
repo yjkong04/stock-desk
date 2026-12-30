@@ -43,6 +43,40 @@ CLAUDE_DIGEST_MODEL = "opus"    # one call per night for the Morning Brief diges
 CLAUDE_TIMEOUT_S = 600
 STALE_LOCK_HOURS = 6
 
+# `cli` keeps local nightly on `claude -p`. `api` uses the Anthropic Messages API
+# (hosted game / servers without the CLI). Override per process; never commit a key.
+CLAUDE_RUNNERS = frozenset({"cli", "api"})
+
+
+def resolve_claude_runner(raw: str | None) -> str:
+    """Return `cli` or `api`. `None` (unset) → `cli`; empty or anything else → ValueError."""
+    if raw is None:
+        return "cli"
+    normalized = raw.strip().lower()
+    if normalized in CLAUDE_RUNNERS:
+        return normalized
+    raise ValueError(
+        f"STOCK_DESK_CLAUDE_RUNNER must be 'cli' or 'api', got {raw!r}"
+    )
+
+
+CLAUDE_RUNNER = resolve_claude_runner(
+    os.environ["STOCK_DESK_CLAUDE_RUNNER"] if "STOCK_DESK_CLAUDE_RUNNER" in os.environ else None
+)
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
+ANTHROPIC_API_URL = os.environ.get(
+    "STOCK_DESK_ANTHROPIC_API_URL", "https://api.anthropic.com/v1/messages"
+)
+ANTHROPIC_VERSION = os.environ.get("STOCK_DESK_ANTHROPIC_VERSION", "2023-06-01")
+# Explicit Messages API model IDs for CLI aliases like "sonnet" / "opus".
+ANTHROPIC_MODEL = os.environ.get(
+    "STOCK_DESK_ANTHROPIC_MODEL", "claude-sonnet-4-5-20250929"
+)
+ANTHROPIC_OPUS_MODEL = os.environ.get(
+    "STOCK_DESK_ANTHROPIC_OPUS_MODEL", "claude-opus-4-5-20251101"
+)
+ANTHROPIC_MAX_TOKENS = int(os.environ.get("STOCK_DESK_ANTHROPIC_MAX_TOKENS", "4096"))
+
 FINNHUB_API_KEY = os.environ.get("FINNHUB_API_KEY", "")
 FRED_API_KEY = os.environ.get("FRED_API_KEY", "")
 SEC_USER_AGENT = os.environ.get("SEC_USER_AGENT", "")

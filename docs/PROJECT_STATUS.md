@@ -101,10 +101,13 @@ beats the baseline yet — see "Phase 3 quantitative modeling" below.
 
 ## In progress
 
-- [ ] **Hosted game Phase 2** (draft PR): pure engines in `desk/hosted_game.py` (Option A
-  settlement, $10,000 start) and `desk/slate.py` (daily 5-stock selector with cooldown /
-  dual-class / sector hard constraints). Spec: `docs/development/hosted-game-phase2.md`.
-  Local Streamlit portfolio and points game unchanged. Awaiting review + verifier.
+- [x] **Hosted game Phase 2**: pure engines in `desk/hosted_game.py` (Option A settlement,
+  $10,000 start) and `desk/slate.py` (daily 5-stock selector with cooldown / dual-class /
+  sector hard constraints). Spec: `docs/development/hosted-game-phase2.md`. Merged via #29.
+- [ ] **Hosted game Phase 3** (draft PR): Anthropic Messages API runner (`run_claude_api`,
+  `STOCK_DESK_CLAUDE_RUNNER`) plus hosted next-session analyst (`desk/hosted_analyst.py`:
+  beat/trail/hold vs the S&P 500 by next open, with URL and typed `$`/`%` grounding).
+  Spec: `docs/development/hosted-game-phase3.md`. Local `claude -p` path unchanged by default.
 
 ## Phase 3 quantitative modeling — v1 pipeline built and evaluated; no model yet usable
 
