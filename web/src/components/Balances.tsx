@@ -2,7 +2,7 @@ import { BENCHMARK_LABEL, STARTING_BALANCE } from "@/lib/constants";
 import { Balances as B, formatDollars, formatPct, StreakState } from "@/lib/game";
 
 export function Balances({ balances, streak }: { balances: B; streak: StreakState }) {
-  const items: [string, number][] = [["You", balances.you], ["Claude", balances.claude], [BENCHMARK_LABEL, balances.sp500]];
+  const items: [string, number][] = [["You", balances.you], ["Grok", balances.claude], [BENCHMARK_LABEL, balances.sp500]];
   return (
     <section aria-label="Balances">
       <dl className="grid grid-cols-3 divide-x divide-rule rounded-md border border-rule bg-white">

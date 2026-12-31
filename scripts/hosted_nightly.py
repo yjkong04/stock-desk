@@ -259,8 +259,15 @@ def main(argv: list[str] | None = None) -> int:
         if not url:
             log.error("DATABASE_URL is not set. Use --dry-run to run offline.")
             return 2
-        if config.CLAUDE_RUNNER != "api" or not config.ANTHROPIC_API_KEY:
-            log.error("Live runs need STOCK_DESK_CLAUDE_RUNNER=api and ANTHROPIC_API_KEY.")
+        live_ok = (
+            (config.CLAUDE_RUNNER == "xai" and bool(config.XAI_API_KEY))
+            or (config.CLAUDE_RUNNER == "api" and bool(config.ANTHROPIC_API_KEY))
+        )
+        if not live_ok:
+            log.error(
+                "Live runs need STOCK_DESK_CLAUDE_RUNNER=xai (or api) and the matching API key "
+                "(XAI_API_KEY or ANTHROPIC_API_KEY)."
+            )
             return 2
         if not config.SEC_USER_AGENT:
             log.error("Live runs need SEC_USER_AGENT to look up issuer IDs.")

@@ -242,6 +242,7 @@ def test_resolve_claude_runner_accepts_cli_and_api():
     assert config.resolve_claude_runner("cli") == "cli"
     assert config.resolve_claude_runner("api") == "api"
     assert config.resolve_claude_runner(" API ") == "api"
+    assert config.resolve_claude_runner("xai") == "xai"
 
 
 @pytest.mark.parametrize("raw", ["anthropic", "foo", ""])

@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Run offline on synthetic data (no Postgres, no Anthropic)"
+        description: "Run offline on synthetic data (no Postgres, no xAI)"
         type: boolean
         default: false
 
@@ -44,8 +44,8 @@ jobs:
         if: ${{ !inputs.dry_run }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          STOCK_DESK_CLAUDE_RUNNER: api
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          STOCK_DESK_CLAUDE_RUNNER: xai
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |

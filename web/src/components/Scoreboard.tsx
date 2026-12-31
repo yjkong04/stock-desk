@@ -47,7 +47,7 @@ export function Scoreboard({ data }: { data: LeaderboardPayload }) {
         <section className="space-y-4">
           <div>
             <p className="eyebrow">Scoreboard</p>
-            <h1 className="font-display text-4xl font-bold tracking-tight">You vs. Claude vs. {BENCHMARK_LABEL}</h1>
+            <h1 className="font-display text-4xl font-bold tracking-tight">You vs. Grok vs. {BENCHMARK_LABEL}</h1>
             <p className="mt-2 text-mute">All three balances start at {formatDollars(STARTING_BALANCE)} on your first day and compound from there.</p>
           </div>
           <Balances balances={balances} streak={streak} />
@@ -89,7 +89,7 @@ export function Scoreboard({ data }: { data: LeaderboardPayload }) {
                   <tr>
                     <th className="py-2 text-left font-medium">Session</th>
                     <th className="py-2 font-medium">You</th>
-                    <th className="py-2 font-medium">Claude</th>
+                    <th className="py-2 font-medium">Grok</th>
                     <th className="py-2 font-medium">{BENCHMARK_LABEL}</th>
                   </tr>
                 </thead>

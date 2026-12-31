@@ -18,7 +18,7 @@ from scripts.dashboard_check import world
 
 INSIDE_APP = Path(__file__).parent / "inside_app"
 MARKER = "dashboard-check.json"      # marks a folder as ours, so stop() never deletes anything else
-SECRET_NAMES = ("FINNHUB_API_KEY", "FRED_API_KEY", "SEC_USER_AGENT", "ANTHROPIC_API_KEY")
+SECRET_NAMES = ("FINNHUB_API_KEY", "FRED_API_KEY", "SEC_USER_AGENT", "ANTHROPIC_API_KEY", "XAI_API_KEY")
 
 
 class SandboxError(RuntimeError):

@@ -185,7 +185,7 @@ export function callIsRight(choice: Choice, stockReturn: number, sp500Return: nu
   return false;
 }
 
-/** A pick beats Claude when the player's call was right and Claude's was not. */
+/** A pick beats Grok when the player's call was right and Grok's was not. */
 export function beatsClaude(you: Choice, claude: Choice, stockReturn: number, sp500Return: number): boolean {
   return callIsRight(you, stockReturn, sp500Return) && !callIsRight(claude, stockReturn, sp500Return);
 }
