@@ -201,7 +201,10 @@ def test_analysis_cleanup_and_failures():
     def down(t):
         raise analyst.ClaudeError("401")
 
-    assert {c.analysis.call for c in hn.analyze_cards(selected, bad)} == {"hold"}
+    fallen = hn.analyze_cards(selected, bad)
+    assert {c.analysis.call for c in fallen} == {"hold"}
+    assert all("Grok did not return an answer" in c.analysis.thesis for c in fallen)
+    assert all("Claude" not in c.analysis.thesis for c in fallen)
     with pytest.raises(analyst.ClaudeError):
         hn.analyze_cards(selected, down)
 

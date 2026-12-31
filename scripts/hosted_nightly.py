@@ -131,7 +131,7 @@ def analyze_cards(selected: slate.Slate, analyze: Callable[[str], HostedCardAnal
             a = analyze(card.ticker)
         except analyst.AnalysisError as e:
             log.warning("No valid analysis for %s: %s", card.ticker, e)
-            a = hold_analysis(card.ticker, "Claude did not return an answer that passed the grounding checks.")
+            a = hold_analysis(card.ticker, "Grok did not return an answer that passed the grounding checks.")
         out.append(AnalyzedCard(card, HostedCardAnalysis(
             call=a.call, confidence=a.confidence, thesis=clean_text(a.thesis),
             invalidation=clean_text(a.invalidation), risks=[clean_text(r) for r in a.risks],
