@@ -106,6 +106,16 @@ Put your keys in **`.env`**, never in `.env.example`. `.env` is gitignored; `.en
 | `FRED_API_KEY` | free at fred.stlouisfed.org (rates, CPI, jobs) |
 | `SEC_USER_AGENT` | your name and email, which the SEC asks automated clients to send; sent only to sec.gov |
 
+### Hosted game (Phase 4 preview)
+
+The Vercel-ready Next.js app lives in `web/`. With `DATABASE_URL` unset it uses an in-memory
+seeded store so you can build and click through offline. User-facing copy always says **S&P 500**
+(never SPY); starting balance is **$10,000**. Deploy notes: `docs/development/hosted-game-deploy.md`.
+
+```bash
+cd web && npm install && npm test && npm run build && npm run start
+```
+
 ## How it works
 
 ```

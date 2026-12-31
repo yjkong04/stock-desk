@@ -1,0 +1,26 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  color: #0f1720;
+  background: #faf9f6;
+}
+
+@layer components {
+  .panel {
+    @apply rounded-md border border-rule bg-white p-4 sm:p-6;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-wider text-mute;
+  }
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center rounded bg-ink px-5 py-2 text-sm font-semibold text-white hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-ink;
+  }
+  .btn-quiet {
+    @apply inline-flex min-h-11 items-center justify-center rounded border border-rule bg-white px-4 py-2 text-sm font-medium text-ink hover:border-ink disabled:opacity-40;
+  }
+  .num {
+    @apply font-mono tabular-nums;
+  }
+}
