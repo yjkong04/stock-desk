@@ -13,6 +13,7 @@ from pydantic import BaseModel, ValidationError, model_validator
 
 from desk import analyst
 from desk.analyst import Evidence, Runner, _ask, _dumps
+from desk.fetch.bundle import citable_urls
 
 
 class HostedCardAnalysis(BaseModel):
@@ -66,13 +67,7 @@ $data
 
 
 def build_hosted_prompt(ticker: str, data: dict, *, citable_sources: int | None = None) -> str:
-    n = len(data.get("urls") or []) if citable_sources is None else citable_sources
-    # Prefer an explicit count from the caller (bundle.urls); fall back to scanning common list fields.
-    if citable_sources is None and n == 0:
-        for key in ("news", "filings", "insider_filings"):
-            items = data.get(key) or []
-            if isinstance(items, list):
-                n += sum(1 for item in items if isinstance(item, dict) and item.get("url"))
+    n = len(citable_urls(data)) if citable_sources is None else citable_sources
     sources_rule = (
         "- No citable sources were fetched for this card, so there is nothing to cite: "
         'call must be "hold".\n' if n == 0 else ""
@@ -111,12 +106,7 @@ def analyze_hosted_card(
     """
     if runner is None:
         runner = analyst.default_runner()
-    urls = allowed_urls if allowed_urls is not None else {
-        str(item.get("url"))
-        for key in ("news", "filings", "insider_filings")
-        for item in (data.get(key) or [])
-        if isinstance(item, dict) and item.get("url")
-    }
+    urls = allowed_urls if allowed_urls is not None else citable_urls(data)
     prompt = build_hosted_prompt(ticker, data, citable_sources=len(urls))
     schema = HostedCardAnalysis.model_json_schema()
     feedback = ""

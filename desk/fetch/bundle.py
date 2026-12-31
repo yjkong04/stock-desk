@@ -15,6 +15,16 @@ class TickerData:
     missing: list[str] = field(default_factory=list)
 
 
+def citable_urls(data: dict) -> set[str]:
+    """Every URL in a bundle's data that an analysis may cite as evidence."""
+    urls: set[str] = set()
+    for key in ("new_filings", "insider_filings", "news"):
+        items = data.get(key)
+        if isinstance(items, list):
+            urls.update(item["url"] for item in items if isinstance(item, dict) and item.get("url"))
+    return urls
+
+
 def _why(exc: Exception) -> str:
     # Type name only: request errors can carry URLs that contain API keys.
     return type(exc).__name__
@@ -64,6 +74,4 @@ def gather(ticker: str, *, day: date, filings_since: date, news_since: date, rec
     except Exception as e:
         missing.append(f"news ({_why(e)})")
 
-    urls = {item["url"] for key in ("new_filings", "insider_filings", "news") for item in data.get(key, [])
-            if item.get("url")}
-    return TickerData(data=data, urls=urls, missing=missing)
+    return TickerData(data=data, urls=citable_urls(data), missing=missing)

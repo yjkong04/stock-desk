@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import pytest
 
 from desk import analyst, hosted_analyst as ha
+from desk.fetch import bundle
 
 
 URL = "https://news.example/1"
@@ -174,3 +176,37 @@ def test_ungrounded_numbers_works_without_summary_field():
     ))
     nums = analyst.ungrounded_numbers(bad, BUNDLE)
     assert "94.6%" in nums and "77%" in nums
+
+
+class FilingOnlyEdgar:
+    def filings(self, ticker, since):
+        return [{"form": "8-K", "filed": "2026-11-20", "description": "Orders up 10%", "url": URL}], []
+
+    def fundamentals(self, ticker):
+        return {}
+
+
+def filing_only_bundle():
+    day = date(2026, 11, 24)
+    return bundle.gather("AAA", day=day, filings_since=day, news_since=day, recent_closes=[],
+                         edgar=FilingOnlyEdgar(), news=lambda t, s, u: [])
+
+
+def test_default_allowed_urls_include_filings_from_a_real_bundle():
+    td = filing_only_bundle()
+    assert td.urls == {URL}
+    r = Runner(cli(good()))
+    a = ha.analyze_hosted_card("AAA", td.data, runner=r)
+    assert a.call == "beat" and len(r.calls) == 1
+    assert "No citable sources" not in r.calls[0][0]
+
+
+def test_prompt_counts_filings_when_no_count_is_given():
+    assert "No citable sources" not in ha.build_hosted_prompt("AAA", filing_only_bundle().data)
+    assert "No citable sources" in ha.build_hosted_prompt("AAA", {"news": [], "new_filings": []})
+
+
+def test_explicit_empty_allowed_urls_is_respected():
+    r = Runner(cli(good()), cli(good()))
+    with pytest.raises(analyst.AnalysisError):
+        ha.analyze_hosted_card("AAA", filing_only_bundle().data, allowed_urls=set(), runner=r)
