@@ -1,0 +1,56 @@
+# Hosted-game nightly job: settle finished slates, then publish the slate for the next NYSE session.
+# Setup: docs/development/hosted-game-deploy.md
+name: Hosted nightly
+
+on:
+  schedule:
+    # 23:00 UTC is after the close in both EST and EDT. The 11:00 UTC run retries before the open;
+    # it does nothing when the evening run already published.
+    - cron: "0 23 * * 1-5"
+    - cron: "0 11 * * 2-6"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run offline on synthetic data (no Postgres, no Anthropic)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-nightly
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Settle and publish slate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+      - name: Dry run
+        if: ${{ inputs.dry_run }}
+        run: uv run --no-sync python scripts/hosted_nightly.py --dry-run
+      - name: Settle and publish
+        if: ${{ !inputs.dry_run }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          STOCK_DESK_CLAUDE_RUNNER: api
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          if [ -z "$DATABASE_URL" ] && [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            echo "::notice::DATABASE_URL is not set; skipping the scheduled run."
+            exit 0
+          fi
+          uv run --no-sync python scripts/hosted_nightly.py
