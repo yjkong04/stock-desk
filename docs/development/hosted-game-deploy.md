@@ -39,7 +39,7 @@ Vercel needs only `DATABASE_URL`. Keep secrets out of git.
 
 ## Checks after deploy
 
-- `/` shows "Are you smarter than the S&P 500?" and the disclaimer.
+- `/` shows "Your stock picks probably lose to the S&P 500." and the disclaimer.
 - `/api/today`, `/api/leaderboard`, and `/api/practice` return 200. `/api/today` reports `"mode": "live"`.
 - `POST /api/picks` with a 55% stake returns 400.
 

@@ -4,7 +4,7 @@ import { buildShareText, resultSquare, twitterIntentUrl } from "@/lib/share";
 describe("share card", () => {
   const text = buildShareText({ dayNumber: 12, dollarGapVsSp500: 84.2, beatClaude: 3, squares: ["🟩", "🟥", "🟩"] });
   it("matches the required wording with five squares", () => {
-    expect(text).toBe("Are you smarter than the S&P 500? StockDesk Day 12 · +$84 vs S&P 500 · beat Claude 3/5. Can you beat me?\n🟩🟥🟩⬜⬜");
+    expect(text).toBe("Your stock picks probably lose to the S&P 500. StockDesk Day 12 · +$84 vs S&P 500 · beat Claude 3/5. Can you beat me?\n🟩🟥🟩⬜⬜");
   });
   it("shows losses with a minus sign", () => {
     expect(buildShareText({ dayNumber: 1, dollarGapVsSp500: -20, beatClaude: 0, squares: [] })).toContain("· -$20 vs S&P 500");

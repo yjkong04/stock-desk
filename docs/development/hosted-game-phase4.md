@@ -42,7 +42,7 @@ sizing, practice blitz, scoreboard, share card, and event tracking.
 - `web/src/lib/db.ts` picks Postgres or the in-memory preview. Rules live in `service.ts` and `game.ts`.
   Live balances come only from the Python job. The TypeScript math is for per-pick attribution and the preview,
   and `web/tests/fixtures/parity.json` is checked from both test suites.
-- Landing shows the hook, then the player's last settled result (or Claude's result for new visitors), then today's cards.
+- Landing opens with "Your stock picks probably lose to the S&P 500.", then the player's last settled result (or Claude's result for new visitors), then today's cards.
 - Visitors get an anonymous cookie. The stored player id is a hash of its token. A handle can be claimed once, after locking picks.
 - Stakes run 0–50% in 5% steps, default 20%, total at most 100%. Picks are final once submitted.
   Unpicked cards and any remainder track the S&P 500.

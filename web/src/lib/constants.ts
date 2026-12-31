@@ -9,7 +9,7 @@ export const SLATE_SIZE = 5;
 export const BENCHMARK_LABEL = "S&P 500";
 export const DISCLAIMER =
   "Paper-trading experiment with simulated money. Not investment advice.";
-export const HOOK = "Are you smarter than the S&P 500?";
+export const HOOK = "Your stock picks probably lose to the S&P 500.";
 export const PLAYER_COOKIE = "stockdesk_player";
 export const PRACTICE_SECONDS = 60;
 

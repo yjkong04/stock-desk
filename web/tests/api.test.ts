@@ -79,7 +79,7 @@ describe("GET /api/today", () => {
   it("gives a new visitor $10,000, five cards and no invented result", async () => {
     const { status, body } = await call(today);
     expect(status).toBe(200);
-    expect(body.hook).toBe("Are you smarter than the S&P 500?");
+    expect(body.hook).toBe("Your stock picks probably lose to the S&P 500.");
     expect(body.disclaimer).toBe(DISCLAIMER);
     expect(body.balances).toEqual({ you: 10000, claude: 10000, sp500: 10000 });
     expect(body.yesterday).toBeNull();
