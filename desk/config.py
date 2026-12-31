@@ -43,20 +43,21 @@ CLAUDE_DIGEST_MODEL = "opus"    # one call per night for the Morning Brief diges
 CLAUDE_TIMEOUT_S = 600
 STALE_LOCK_HOURS = 6
 
-# `cli` keeps local nightly on `claude -p`. `api` uses the Anthropic Messages API
-# (hosted game / servers without the CLI). Override per process; never commit a key.
-CLAUDE_RUNNERS = frozenset({"cli", "api"})
+# `cli` keeps local nightly on `claude -p`. `api` uses the Anthropic Messages API.
+# `xai` uses the xAI / Grok chat-completions API (hosted game default). Override per
+# process; never commit a key.
+CLAUDE_RUNNERS = frozenset({"cli", "api", "xai"})
 
 
 def resolve_claude_runner(raw: str | None) -> str:
-    """Return `cli` or `api`. `None` (unset) → `cli`; empty or anything else → ValueError."""
+    """Return `cli`, `api`, or `xai`. `None` (unset) → `cli`; empty or anything else → ValueError."""
     if raw is None:
         return "cli"
     normalized = raw.strip().lower()
     if normalized in CLAUDE_RUNNERS:
         return normalized
     raise ValueError(
-        f"STOCK_DESK_CLAUDE_RUNNER must be 'cli' or 'api', got {raw!r}"
+        f"STOCK_DESK_CLAUDE_RUNNER must be 'cli', 'api', or 'xai', got {raw!r}"
     )
 
 
@@ -74,6 +75,14 @@ ANTHROPIC_MODEL = os.environ.get("STOCK_DESK_ANTHROPIC_MODEL", "claude-sonnet-5-
 ANTHROPIC_OPUS_MODEL = os.environ.get("STOCK_DESK_ANTHROPIC_OPUS_MODEL", "claude-opus-5-6")
 # A ceiling, not a target. Current models always think, and thinking counts toward this limit.
 ANTHROPIC_MAX_TOKENS = int(os.environ.get("STOCK_DESK_ANTHROPIC_MAX_TOKENS", "16000"))
+
+XAI_API_KEY = os.environ.get("XAI_API_KEY", "")
+XAI_API_URL = os.environ.get(
+    "STOCK_DESK_XAI_API_URL", "https://api.x.ai/v1/chat/completions"
+)
+# Explicit xAI model IDs for CLI aliases like "sonnet" / "opus".
+XAI_MODEL = os.environ.get("STOCK_DESK_XAI_MODEL", "grok-4-fast-reasoning")
+XAI_OPUS_MODEL = os.environ.get("STOCK_DESK_XAI_OPUS_MODEL", "grok-4")
 
 FINNHUB_API_KEY = os.environ.get("FINNHUB_API_KEY", "")
 FRED_API_KEY = os.environ.get("FRED_API_KEY", "")

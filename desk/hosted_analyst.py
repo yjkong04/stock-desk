@@ -32,7 +32,7 @@ class HostedCardAnalysis(BaseModel):
         return self
 
 
-HOSTED_PROMPT = Template("""You are Claude playing "Are you smarter than the S&P 500?" — a paper game
+HOSTED_PROMPT = Template("""You are Grok playing "Are you smarter than the S&P 500?" — a paper game
 (simulated money, used for learning). For one stock on today's slate, answer this exact question:
 
 Will $ticker beat the S&P 500 by the next open?

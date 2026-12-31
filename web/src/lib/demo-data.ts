@@ -1,6 +1,6 @@
 /**
  * Local preview fixtures. Returns are real historical open-to-open moves (src/data/history.json).
- * The "Claude" calls here are samples from a simple momentum rule, and the UI labels them that way.
+ * The "Grok" calls here are samples from a simple momentum rule, and the UI labels them that way.
  */
 import history from "@/data/history.json";
 import { BENCHMARK_LABEL, Choice } from "./constants";

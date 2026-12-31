@@ -35,7 +35,7 @@ export function SlateCardView({ card, choice, allocation, equity, remainder, dis
           active={Boolean(choice)} disabled={disabled} onChange={onAllocation} />
       )}
       <details className="mt-4 border-t border-rule pt-3 text-sm">
-        <summary className="cursor-pointer font-medium text-accent">{sample ? "See the sample Claude call" : "See Claude’s call"}</summary>
+        <summary className="cursor-pointer font-medium text-accent">{sample ? "See the sample Grok call" : "See Grok’s call"}</summary>
         <div className="mt-3 space-y-2 leading-relaxed">
           <p><strong className="capitalize">{card.claude_call}</strong> <span className="text-mute">· {card.confidence} confidence · {sample ? "sample for preview" : "model estimate"}</span></p>
           <p>{card.thesis}</p>

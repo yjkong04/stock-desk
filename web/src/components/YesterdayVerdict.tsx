@@ -14,7 +14,7 @@ export function YesterdayVerdict({ v }: { v: NonNullable<TodayPayload["yesterday
         <span className={tone(v.dollar_gap_vs_sp500)}>{formatSignedDollars(v.dollar_gap_vs_sp500)}</span> vs {BENCHMARK_LABEL}
       </h2>
       <p className="mt-1 text-sm text-mute">
-        You beat Claude on <strong className="text-ink">{v.beat_claude} of 5</strong> picks. Claude finished{" "}
+        You beat Grok on <strong className="text-ink">{v.beat_claude} of 5</strong> picks. Grok finished{" "}
         {formatSignedDollars(v.claude_gap_vs_sp500)} vs the {BENCHMARK_LABEL}, which moved {formatPct(v.sp500_return)}.
       </p>
       <ul className="mt-4 divide-y divide-rule border-y border-rule text-sm">
@@ -24,10 +24,10 @@ export function YesterdayVerdict({ v }: { v: NonNullable<TodayPayload["yesterday
               <p>
                 <span className="num font-semibold">{a.ticker}</span> · {label(a.choice)}
                 {a.choice !== "hold" && ` · ${a.allocation_pct}%`}
-                {a.beat_claude && <span className="ml-2 rounded bg-beat/10 px-1.5 py-0.5 text-xs font-semibold text-beat">Beat Claude</span>}
+                {a.beat_claude && <span className="ml-2 rounded bg-beat/10 px-1.5 py-0.5 text-xs font-semibold text-beat">Beat Grok</span>}
               </p>
               <p className="text-xs text-mute">
-                Stock {formatPct(a.stock_return)} · Claude: <span className="capitalize">{a.claude_call}</span>
+                Stock {formatPct(a.stock_return)} · Grok: <span className="capitalize">{a.claude_call}</span>
               </p>
             </div>
             <span className={`num shrink-0 font-semibold ${tone(a.dollar_vs_sp500)}`}>{formatSignedDollars(a.dollar_vs_sp500)}</span>
@@ -48,7 +48,7 @@ export function Recap({ r }: { r: NonNullable<TodayPayload["recap"]> }) {
     <section className="panel" aria-labelledby="recap">
       <p className="eyebrow">Last settled result · Day {r.day_number} · {formatDate(r.session_date)}</p>
       <h2 id="recap" className="mt-1 font-display text-2xl font-semibold">
-        Claude finished <span className={tone(r.claude_gap_vs_sp500)}>{formatSignedDollars(r.claude_gap_vs_sp500)}</span> vs {BENCHMARK_LABEL}
+        Grok finished <span className={tone(r.claude_gap_vs_sp500)}>{formatSignedDollars(r.claude_gap_vs_sp500)}</span> vs {BENCHMARK_LABEL}
       </h2>
       <p className="mt-1 text-sm text-mute">On a $10,000 balance. The {BENCHMARK_LABEL} moved {formatPct(r.sp500_return)}.</p>
       <ul className="mt-3 divide-y divide-rule border-t border-rule text-sm">
@@ -56,7 +56,7 @@ export function Recap({ r }: { r: NonNullable<TodayPayload["recap"]> }) {
           <li key={c.ticker} className="flex items-center justify-between gap-3 py-2">
             <span className="min-w-0 truncate"><span className="num font-semibold">{c.ticker}</span> <span className="text-mute">{c.name}</span></span>
             <span className="shrink-0 text-right">
-              <span className="mr-3 text-xs capitalize text-mute">Claude: {c.claude_call}</span>
+              <span className="mr-3 text-xs capitalize text-mute">Grok: {c.claude_call}</span>
               <span className="num">{formatPct(c.stock_return)}</span>
             </span>
           </li>

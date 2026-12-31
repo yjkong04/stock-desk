@@ -57,7 +57,7 @@ describe("settlement rules", () => {
   it("refuses a missing return", () => {
     expect(() => settlePortfolio({ equityBefore: 1, picks: [p("A", 20)], slateTickers: T, stockReturns: {}, sp500Return: 0 })).toThrow(/Missing/);
   });
-  it("counts beating Claude only when you were right and Claude was not", () => {
+  it("counts beating Grok only when you were right and Grok was not", () => {
     expect(beatsClaude("beat", "trail", 0.02, 0.01)).toBe(true);
     expect(beatsClaude("trail", "hold", 0, 0.01)).toBe(true);
     expect(beatsClaude("beat", "beat", 0.02, 0.01)).toBe(false);

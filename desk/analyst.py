@@ -1,7 +1,8 @@
-"""Turns one ticker's fetched data into a validated analysis via Claude.
+"""Turns one ticker's fetched data into a validated analysis via Claude / Grok.
 
 Default path: headless Claude Code CLI (`claude -p`) with every agent tool disabled.
-Optional path: Anthropic Messages API (`STOCK_DESK_CLAUDE_RUNNER=api`) for hosted runs.
+Optional paths: Anthropic Messages API (`STOCK_DESK_CLAUDE_RUNNER=api`) or xAI / Grok
+chat completions (`STOCK_DESK_CLAUDE_RUNNER=xai`) for hosted runs.
 """
 from __future__ import annotations
 
@@ -177,6 +178,19 @@ def api_model_id(model: str | None = None) -> str:
     return config.ANTHROPIC_MODEL
 
 
+def xai_model_id(model: str | None = None) -> str:
+    """Map Claude Code CLI aliases (`sonnet`, `opus`, …) to xAI / Grok model IDs."""
+    name = (model or config.CLAUDE_TICKER_MODEL).strip()
+    if name.startswith("grok-") or "/" in name:
+        return name
+    if name == "sonnet":
+        return config.XAI_MODEL
+    if name == "opus":
+        return config.XAI_OPUS_MODEL
+    # Unknown alias: prefer the configured fast default over inventing a third ID.
+    return config.XAI_MODEL
+
+
 def _scrub_secret(text: str, secret: str) -> str:
     if not secret:
         return text
@@ -341,8 +355,133 @@ def run_claude_api(
         raise ClaudeError(f"Anthropic API returned a malformed response ({type(e).__name__})") from None
 
 
+def _check_xai_finish_reason(choice: dict, api_key: str) -> None:
+    """Only a finished answer is usable. Checked first, because an early stop can leave no content."""
+    reason = choice.get("finish_reason")
+    if reason == "stop":
+        return
+    if reason == "length":
+        raise ClaudeError("xAI API answer was cut off at the token limit")
+    if reason == "content_filter":
+        raise ClaudeError("xAI API content filter blocked the answer")
+    shown = _scrub_secret(str(reason), api_key)[:60]
+    raise ClaudeError(f"xAI API answer did not finish (finish_reason: {shown})")
+
+
+def _parse_xai_content(body: dict, *, structured: bool, api_key: str) -> str:
+    if not body:
+        raise ClaudeError("xAI API returned a response that isn't a JSON object")
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise ClaudeError("xAI API returned no choices")
+    choice = choices[0]
+    if not isinstance(choice, dict):
+        raise ClaudeError("xAI API returned a malformed choice")
+    _check_xai_finish_reason(choice, api_key)
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise ClaudeError("xAI API response is missing a message")
+    content = message.get("content")
+    if not isinstance(content, str):
+        raise ClaudeError("xAI API response is missing message content")
+    text = content.strip()
+    if not structured:
+        return _cli_success_envelope(result=text)
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        raise ClaudeError("xAI API structured output isn't valid JSON") from None
+    if not isinstance(parsed, dict):
+        raise ClaudeError("xAI API structured output isn't a JSON object")
+    return _cli_success_envelope(structured=parsed)
+
+
+def run_xai_api(
+    prompt: str,
+    schema: dict | None,
+    model: str | None = None,
+    *,
+    session: HttpPoster | None = None,
+    api_key: str | None = None,
+    timeout: float | None = None,
+) -> str:
+    """Call the xAI / Grok chat-completions API and return a CLI-compatible JSON envelope string.
+
+    No tools are sent. When `schema` is set, OpenAI/xAI structured outputs
+    (`response_format.json_schema`) hold the answer to that schema. Constraints the API can't
+    enforce, such as numeric bounds, are left to the caller's Pydantic validation. When `schema`
+    is None (digest), the model returns plain text. Never logs or re-raises the API key.
+    """
+    key = api_key if api_key is not None else config.XAI_API_KEY
+    if not key:
+        raise ClaudeError("XAI_API_KEY is not set")
+
+    client: HttpPoster = session if session is not None else requests
+    model_id = xai_model_id(model)
+    wait_s = config.CLAUDE_TIMEOUT_S if timeout is None else timeout
+    headers = {
+        "content-type": "application/json",
+        "Authorization": f"Bearer {key}",
+    }
+    payload: dict[str, Any] = {
+        "model": model_id,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if schema is not None:
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "analysis",
+                "strict": True,
+                "schema": _api_schema(schema),
+            },
+        }
+
+    try:
+        resp = client.post(config.XAI_API_URL, json=payload, headers=headers, timeout=wait_s)
+    except requests.Timeout as e:
+        raise TransientClaudeError("xAI API timed out") from e
+    except requests.ConnectionError as e:
+        raise TransientClaudeError("xAI API connection error") from e
+    except requests.RequestException as e:
+        msg = _scrub_secret(f"{type(e).__name__}: {e}"[:300], key)
+        raise TransientClaudeError(f"xAI API request failed ({msg})") from None
+
+    status = getattr(resp, "status_code", None)
+    try:
+        body = resp.json() if hasattr(resp, "json") else None
+    except (ValueError, json.JSONDecodeError):
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+
+    err_text = ""
+    if isinstance(body.get("error"), dict):
+        err_text = str(body["error"].get("message") or body["error"])
+    elif isinstance(body.get("error"), str):
+        err_text = body["error"]
+    err_text = _scrub_secret(err_text, key)[:300]
+
+    if status in _NONRETRYABLE_HTTP:
+        detail = err_text or f"HTTP {status}"
+        raise ClaudeError(f"xAI API rejected the request ({detail})")
+    if status in _TRANSIENT_HTTP:
+        detail = err_text or f"HTTP {status}"
+        raise TransientClaudeError(f"xAI API temporarily unavailable ({detail})")
+    if status is not None and status >= 400:
+        detail = err_text or f"HTTP {status}"
+        raise ClaudeError(f"xAI API error ({detail})")
+
+    try:
+        return _parse_xai_content(body, structured=schema is not None, api_key=key)
+    except ClaudeError:
+        raise
+    except (TypeError, KeyError, json.JSONDecodeError) as e:
+        raise ClaudeError(f"xAI API returned a malformed response ({type(e).__name__})") from None
+
+
 def default_runner(*, model: str | None = None) -> Runner:
-    """CLI or API runner from `STOCK_DESK_CLAUDE_RUNNER` (default `cli`).
+    """CLI, Anthropic API, or xAI runner from `STOCK_DESK_CLAUDE_RUNNER` (default `cli`).
 
     Invalid values (including `""` or `"anthropic"`) raise `ValueError` — never a silent CLI fallback.
     """
@@ -352,6 +491,10 @@ def default_runner(*, model: str | None = None) -> Runner:
         def run_api(prompt: str, schema: dict | None) -> str:
             return run_claude_api(prompt, schema, model=use_model)
         return run_api
+    if kind == "xai":
+        def run_xai(prompt: str, schema: dict | None) -> str:
+            return run_xai_api(prompt, schema, model=use_model)
+        return run_xai
 
     def run_cli(prompt: str, schema: dict | None) -> str:
         return run_claude(prompt, schema, model=use_model)

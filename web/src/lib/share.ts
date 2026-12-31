@@ -13,7 +13,7 @@ export function buildShareText(input: ShareInput): string {
   const squares = Array.from({ length: SLATE_SIZE }, (_, i) => input.squares[i] ?? "⬜").join("");
   return (
     `${HOOK} StockDesk Day ${input.dayNumber} · ${gap} vs ${BENCHMARK_LABEL} · ` +
-    `beat Claude ${input.beatClaude}/${SLATE_SIZE}. Can you beat me?\n${squares}`
+    `beat Grok ${input.beatClaude}/${SLATE_SIZE}. Can you beat me?\n${squares}`
   );
 }
 

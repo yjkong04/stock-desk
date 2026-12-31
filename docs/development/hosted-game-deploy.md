@@ -7,10 +7,11 @@ Vercel serves the Next.js app in `web/`, Neon Postgres holds game data, and GitH
 | Name | Where | Required | Purpose |
 |---|---|---|---|
 | `DATABASE_URL` | Vercel env var and GitHub Actions secret | Yes | Neon Postgres connection string. Use the pooled URL on Vercel. |
-| `ANTHROPIC_API_KEY` | GitHub Actions secret | Yes | Claude's call on each card |
-| `STOCK_DESK_CLAUDE_RUNNER=api` | Set in `.github/workflows/hosted-nightly.yml` | Yes | Makes the job use the Anthropic API. Nothing to add by hand. |
+| `XAI_API_KEY` | GitHub Actions secret | Yes | Grok's call on each card (xAI chat completions) |
+| `STOCK_DESK_CLAUDE_RUNNER=xai` | Set in `.github/workflows/hosted-nightly.yml` | Yes | Makes the job use the xAI / Grok API. Nothing to add by hand. |
+| `STOCK_DESK_XAI_MODEL` | Optional env override | No | Defaults to `grok-4-fast-reasoning`. Override only when xAI renames models. |
 | `SEC_USER_AGENT` | GitHub Actions secret | Yes | `Your Name you@example.com`, used to look up SEC issuer IDs |
-| `FINNHUB_API_KEY` | GitHub Actions secret | Recommended | Company news. Without it Claude sees only SEC filings, and more cards come back as Hold. |
+| `FINNHUB_API_KEY` | GitHub Actions secret | Recommended | Company news. Without it Grok sees only SEC filings, and more cards come back as Hold. |
 
 Vercel needs only `DATABASE_URL`. Keep secrets out of git.
 
@@ -35,7 +36,7 @@ Vercel needs only `DATABASE_URL`. Keep secrets out of git.
   Later slates wait behind it because balances compound. If a company was delisted and the price will never arrive,
   that needs a manual decision about how to settle it.
 - **`MarketDataError`:** the price provider returned nothing. The morning run retries.
-- **`ClaudeError`:** the Anthropic API failed. No partial slate is published.
+- **`ClaudeError`:** the xAI / Grok API failed. No partial slate is published.
 
 ## Checks after deploy
 
